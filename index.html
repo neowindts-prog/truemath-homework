@@ -305,7 +305,8 @@ function state(s, l) {
   if (has('제외', s, l)) return { k: 'skip', subs };
   return { k: D.today > due(l) ? 'miss' : 'wait', subs };
 }
-const roster = l => D.students.filter(s => s.days.includes(dow(l))).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
+const counts = (s, l) => due(l) >= s.since || D.subs.some(x => x.code === s.code && x.cls === s.cls && x.lesson === l);
+const roster = l => D.students.filter(s => s.days.includes(dow(l)) && counts(s, l)).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) {
     const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select();
@@ -373,7 +374,7 @@ function log() {
     const ds = []; for (let i = -56; i <= 7; i++) { const d = add(D.today, i); if (ss.some(s => s.days.includes(dow(d)))) ds.push(d); }
     const show = ds.slice(-8);
     return `<h2>${esc(c)}</h2><div class="scroll"><table><thead><tr><th class="name">이름</th><th>안 낸 횟수</th>${show.map(d => `<th>${short(d)}</th>`).join('')}</tr></thead><tbody>${ss.map(s => {
-      const st = show.map(d => !s.days.includes(dow(d)) || d < s.since ? null : state(s, d).k), m = st.filter(k => k === 'miss').length;
+      const st = show.map(d => !s.days.includes(dow(d)) || !counts(s, d) ? null : state(s, d).k), m = st.filter(k => k === 'miss').length;
       return `<tr><td class="name">${esc(s.name)}</td><td class="${m ? 'x' : ''}">${m}</td>${st.map(k => k ? `<td class="${mark[k][1]}" title="${mark[k][2]}">${mark[k][0]}</td>` : '<td></td>').join('')}</tr>`;
     }).join('')}</tbody></table></div>`;
   }).join('');
