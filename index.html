@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#1f3fc4">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="트루매쓰 숙제"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="logo-192.png"><link rel="apple-touch-icon" href="logo-180.png">
 <title>트루매쓰 숙제</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -190,6 +190,14 @@ function openRoom(ids) {
 }
 $('#rclose').onclick = () => $('#room').close();
 $('#room').addEventListener('close', () => redraw());
+
+/* 앱을 열면 아이콘의 숫자를 지운다 */
+async function clearBadge() {
+  if (window.DEMO || document.hidden) return;
+  try { const c = await caches.open('tmhw-auth'); await c.put('count', new Response('0')); } catch (e) {}
+  try { await navigator.clearAppBadge?.(); } catch (e) {}
+}
+document.addEventListener('visibilitychange', clearBadge); clearBadge();
 
 /* ---------- 알림 ---------- */
 const canPush = () => !window.DEMO && D && D.vapid && 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;

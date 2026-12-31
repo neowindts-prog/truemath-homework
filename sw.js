@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-8', SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
+const V = 'truemath-hw-9', SHELL = ['./', 'manifest.webmanifest', 'logo-192.png', 'logo-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -23,7 +23,14 @@ async function show() {
     await c.put('seen', new Response(JSON.stringify([...seen, ...list.map(n => n.id)].slice(-30))));
   } catch (e) {}
   if (!list.length) list = [{ id: 'news', text: '선생님이 보낸 새 소식이 있어요. 눌러서 확인해 주세요.' }];
-  await Promise.all(list.map(n => self.registration.showNotification('트루매쓰 숙제', { body: n.text, tag: n.id, icon: 'icon-192.png', badge: 'icon-192.png', lang: 'ko' })));
+  /* 아이콘 오른쪽 위 숫자: 앱을 열기 전까지 받은 알림 개수 */
+  try {
+    c ||= await caches.open('tmhw-auth');
+    const n = Number(await (await c.match('count'))?.text() || 0) + list.length;
+    await c.put('count', new Response(String(n)));
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
+  } catch (e) {}
+  await Promise.all(list.map(n => self.registration.showNotification('트루매쓰 숙제', { body: n.text, tag: n.id, icon: 'logo-192.png', badge: 'badge-96.png', lang: 'ko' })));
 }
 self.addEventListener('push', e => e.waitUntil(show()));
 self.addEventListener('notificationclick', e => {
