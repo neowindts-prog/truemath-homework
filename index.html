@@ -22,6 +22,7 @@ button:disabled{opacity:.5;cursor:default}
 header{background:var(--field);color:#fff;padding:calc(20px + env(safe-area-inset-top)) 0 24px}
 .note{background:var(--hi);border-radius:8px;padding:12px 14px;margin:16px 0 0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.note p{flex:1 1 200px;margin:0;white-space:pre-wrap}
 .steps{padding:0;margin:20px 0;list-style:none;counter-reset:n}.steps li{counter-increment:n;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;padding:14px 0;border-bottom:1px solid var(--line);font-size:18px}.steps li::before{content:counter(n);width:36px;height:36px;border-radius:50%;background:var(--field);color:#fff;display:grid;place-items:center;font-weight:700}
+.who1{display:flex;align-items:center;justify-content:space-between;gap:12px}#bell{position:relative;flex:none;width:48px;height:48px;padding:0;display:grid;place-items:center;background:#ffffff1f;border:0;border-radius:50%;color:#fff}#bell b{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#e0243f;color:#fff;font-size:13px;line-height:22px;text-align:center;border:0}
 #install{background:var(--hi);color:var(--ink);padding:10px 0}#install .in{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}#install p{flex:1 1 220px;margin:0}#install:empty{display:none}
 header h1{font-size:clamp(30px,7vw,44px);line-height:1.12;margin:6px 0 4px;font-weight:700}
 header p{margin:0}
@@ -105,6 +106,7 @@ const due = l => add(l, -D.lag);
 const isLate = s => s.at.slice(0, 10) > due(s.lesson);
 const fail = e => { if (/^로그인이/.test(msg(e))) return askLogin(); app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>열 수 없습니다</h1><p>' + esc(msg(e)) + '</p></div></header><main class="in"><button class="main go" id="retry">다시 열기</button><button class="go" id="relink" style="margin-top:0">링크 다시 넣기</button></main>'; $('#retry').onclick = () => window.boot(); $('#relink').onclick = askLink; };
 
+const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 /* 010 뒤 8자리 입력칸 */
 const eight = i => { const d = i.value.replace(/\D/g, ''); return (d.length > 8 && d.startsWith('010') ? d.slice(3) : d).slice(0, 8); };
 const dash = i => { i.oninput = () => { const d = eight(i); if (i.value.replace(/\D/g, '') === '010') return; i.value = d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : d; }; };
@@ -123,7 +125,6 @@ async function view(title, ids) {
 $('#vclose').onclick = () => $('#viewer').close();
 
 /* ---------- 질문방: 질문, 답변, 다시 질문 ---------- */
-const store = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 function rooms() {
   const m = new Map();
   for (const u of D.subs) for (const q of u.questions) m.set(u.id + '|' + q, { id: u.id + '|' + q, code: u.code, title: q, sub: u, at: u.at, solved: u.solved.includes(q), msgs: [] });
@@ -162,6 +163,7 @@ function photoInto(box, id, alt) {
 }
 /* ids 가 여러 개면 같은 문제를 물어본 학생 모두에게 한 번에 답한다 */
 function openRoom(ids) {
+  keep = false;
   const t = D.role === 'teacher', rs = rooms().filter(r => ids.includes(r.id)), r = rs[0]; if (!r) return;
   const nameOf = c => D.students.find(s => s.code === c)?.name || '';
   $('#rname').textContent = (t ? rs.map(x => nameOf(x.code)).join(', ') + ' · ' : '') + r.title;
@@ -189,15 +191,34 @@ function openRoom(ids) {
   if (!$('#room').open) $('#room').showModal();
 }
 $('#rclose').onclick = () => $('#room').close();
-$('#room').addEventListener('close', () => redraw());
+$('#room').addEventListener('close', () => { const k = keep; keep = false; if (!k) redraw(); });
 
-/* 앱을 열면 아이콘의 숫자를 지운다 */
-async function clearBadge() {
-  if (window.DEMO || document.hidden) return;
-  try { const c = await caches.open('tmhw-auth'); await c.put('count', new Response('0')); } catch (e) {}
-  try { await navigator.clearAppBadge?.(); } catch (e) {}
+/* 앱 아이콘의 숫자를 종의 숫자(안 읽은 알림)와 똑같이 맞춘다 */
+async function setBadge(n) {
+  if (window.DEMO) return;
+  try { const c = await caches.open('tmhw-auth'); await c.put('count', new Response(String(n))); } catch (e) {}
+  try { n ? await navigator.setAppBadge?.(n) : await navigator.clearAppBadge?.(); } catch (e) {}
 }
-document.addEventListener('visibilitychange', clearBadge); clearBadge();
+const unread = () => { const l = D?.notices || [], i = l.findIndex(n => n.id === store.get('hw-read')); return l.slice(i + 1); };
+const bellHtml = () => { const n = unread().length; return `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>${n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}`; };
+function drawBell() { const b = $('#bell'); if (!b) return; b.innerHTML = bellHtml(); b.setAttribute('aria-label', `받은 알림, 안 읽은 것 ${unread().length}개`); setBadge(unread().length); }
+let keep = false;
+function openBell() {
+  keep = true;
+  const fresh = new Set(unread().map(n => n.id)), l = (D.notices || []).slice().reverse();
+  $('#rname').textContent = '받은 알림';
+  $('#rbody').innerHTML = l.length ? l.map(n => `<div class="msg ${fresh.has(n.id) ? 'mine' : ''}" style="max-width:none;margin-left:0"><small>${fresh.has(n.id) ? '<b>새 알림</b> · ' : ''}${esc(n.at.slice(5))}</small><p>${esc(n.text)}</p>${/^선생님 답변이 왔어요/.test(n.text) ? '<button data-goqa="1" style="margin-top:8px">답변 보러 가기</button>' : ''}</div>`).join('') + '<p class="sys">최근 30일 동안 받은 알림이에요.</p>' : '<p class="sys" style="padding-top:20px">아직 받은 알림이 없어요.</p>';
+  if (l.length) store.set('hw-read', l[0].id);
+  if (!$('#room').open) $('#room').showModal();
+  drawBell();
+}
+$('#rbody').addEventListener('click', e => { if (e.target.closest('[data-goqa]')) { stab = 'qa'; keep = false; $('#room').close(); } });
+/* 앱을 켜 둔 채 푸시가 오면 종 숫자를 바로 올리고, 알림을 눌러 들어오면 알림함을 연다 */
+navigator.serviceWorker?.addEventListener('message', async e => {
+  if (!D || D.role !== 'student') return;
+  try { const n = await call('load'); D.notices = n.notices; D.talks = n.talks; drawBell(); } catch (x) {}
+  if (e.data === 'bell' && !busy) openBell();
+});
 
 /* ---------- 알림 ---------- */
 const canPush = () => !window.DEMO && D && D.vapid && 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator;
@@ -233,8 +254,8 @@ function askPush() {
   if ($('#pskip')) $('#pskip').onclick = () => { passed = true; student(); };
 }
 function cards() {
-  const n = (D.notices || []).slice(-1)[0], off = canPush() && Notification.permission !== 'granted';
-  return (n && store.get('hw-note') !== n.id ? `<div class="note"><p><b>선생님 알림</b> <small>${esc(n.at.slice(5))}</small>\n${esc(n.text)}</p><button data-note="${esc(n.id)}">확인</button></div>` : '')
+  const off = canPush() && Notification.permission !== 'granted';
+  return ''
     + (off ? `<div class="note"><p>${Notification.permission === 'denied' ? '알림이 막혀 있어요. 휴대폰 설정에서 켜주세요.' : '알림이 꺼져 있어요.'}</p>${Notification.permission === 'denied' ? '' : '<button data-pushon="1">알림 켜기</button>'}</div>` : '');
 }
 
@@ -268,10 +289,11 @@ function student() {
   C = D.classes.find(c => c.cls === cls);
   if (!C.lessons.includes(lesson)) lesson = C.lessons[0];
   const mine = D.subs.filter(s => s.cls === cls && s.lesson === lesson), over = D.today > due(lesson), me = C.board.me, fresh = rooms().filter(isNew).length;
-  app.innerHTML = `<header><div class="in"><p>${esc(D.name)} · ${esc(cls)}</p>
+  app.innerHTML = `<header><div class="in"><div class="who1"><p>${esc(D.name)} · ${esc(cls)}</p><button id="bell"></button></div>
   <h1>${mine.length ? '제출했어요' : over ? '마감이 지났어요' : '숙제 올리기'}</h1>
   <p>${md(lesson)} 수업 숙제 · ${md(due(lesson))}까지${over && !mine.length ? '. 지금이라도 올려주세요.' : ''}</p></div></header>
   <main class="in"><div class="tabs" role="tablist">${[['hw', '숙제'], ['qa', '질문' + (fresh ? `<span class="badge">${fresh}</span>` : '')], ['top', '과제 스코어']].map(t => `<button role="tab" data-stab="${t[0]}" aria-selected="${stab === t[0]}">${t[1]}</button>`).join('')}</div>${cards()}${stab !== 'qa' && D.classes.length > 1 ? `<p class="lab">어느 반이에요?</p><div class="seg wrap">${D.classes.map(c => `<button data-cls="${esc(c.cls)}" aria-pressed="${c.cls === cls}">${esc(c.cls)}${sent(c, c.lessons[0]) ? ' ✓' : ''}</button>`).join('')}</div>` : ''}<div id="pane"></div></main>`;
+  $('#bell').onclick = openBell; drawBell();
   ({ hw: paneHw, qa: paneQa, top: paneTop })[stab](mine);
 }
 const roomLabel = r => isNew(r) ? '<span class="new">새 답변이 왔어요</span>' : needs(r) ? '답변 기다리는 중' : last(r) === '선생님' ? '답변 완료' : last(r) === '확인' ? '선생님이 확인했어요' : r.solved ? '해결' : '답변 기다리는 중';
@@ -440,6 +462,7 @@ const link = () => `<div class="seg wrap" style="margin-top:16px"><button class=
 const seg = (name, list, on) => `<div class="seg wrap" id="${name}">${list.map(x => `<button type="button" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`;
 const chosen = id => [...document.querySelectorAll('#' + id + ' [aria-pressed=true]')].map(b => b.dataset.v);
 function sheetForm(title, html, label, save) {
+  keep = false;
   $('#rname').textContent = title;
   $('#rbody').innerHTML = `<form id="sf">${html}<button class="main go" id="sfgo">${label}</button><p class="err" id="sferr" role="alert"></p></form>`;
   $('#sf').onclick = e => { const b = e.target.closest('[data-v]'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
@@ -493,7 +516,6 @@ app.addEventListener('click', async e => {
   }
   else if (d.del) { if (!busy) { picked.splice(+d.del, 1); drawPics(); } }
   else if (d.view) { const u = D.subs.find(x => x.id === d.view); view((D.students ? stu(u.code)?.name + ' ' : '') + md(u.lesson), u.photos); }
-  else if (d.note) { store.set('hw-note', d.note); student(); }
   else if (d.pushon) turnOn(student);
   else if (d.ping || d.all) {
     if (d.all && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = `한 번 더 누르면 ${d.all}명에게 보냅니다`; return; }
@@ -533,7 +555,7 @@ app.addEventListener('click', async e => {
     teacher();
   }
 });
-window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); if (D.role === 'teacher') return teacher(); shareKey(); if (canPush() && Notification.permission !== 'granted' && !passed) return askPush(); student(); if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); } catch (e) { fail(e); } };
+window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); if (D.role === 'teacher') return teacher(); shareKey(); if (canPush() && Notification.permission !== 'granted' && !passed) return askPush(); student(); if (location.hash === '#bell') { history.replaceState(null, '', location.pathname + location.search); openBell(); } if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); } catch (e) { fail(e); } };
 
 /* ---------- 앱: 링크 기억하기, 설치 ---------- */
 const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);

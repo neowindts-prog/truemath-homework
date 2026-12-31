@@ -96,7 +96,7 @@ function api(action, key, arg) {
     if (action === 'submit') return submit_(me.student, arg);
     if (action === 'sub') return subscribe_(me.student, arg);
     if (action === 'unsub') return unsubscribe_(me.student, arg);
-    if (action === 'inbox') return notices_(me.student['코드'], 1);
+    if (action === 'inbox') return notices_(me.student['코드'], 1, 5);
   }
   throw new Error('할 수 없는 작업입니다.');
 }
@@ -316,7 +316,7 @@ function loadStudent_(s) {
   return {
     role: 'student', today: today_(), lag: lag_(), name: s['이름'],
     subs: all.filter(function (r) { return r.code === s['코드'] && r.lesson >= from; }),
-    talks: talks_(from, s['코드']), vapid: vapidKey_().pub, notices: notices_(s['코드'], 3),
+    talks: talks_(from, s['코드']), vapid: vapidKey_().pub, notices: notices_(s['코드'], 30, 50),
     classes: everyone.filter(function (e) { return e.code === s['코드'] && nextLessons_(e.days, 1).length; }).map(function (e) {
       const mates = everyone.filter(function (m) { return m.cls === e.cls; }), b = board_(mates, all, logs, set);
       const me = b.list.filter(function (o) { return o.code === e.code; })[0];
@@ -544,9 +544,9 @@ function allowPush() {
   UrlFetchApp.fetch('https://fcm.googleapis.com/', { muteHttpExceptions: true });
 }
 
-function notices_(code, days) {
+function notices_(code, days, max) {
   const from = addDays_(today_(), -days);
-  return rows_('알림').filter(function (r) { return r['코드'] === code && r['시각'] >= from; }).slice(-5)
+  return rows_('알림').filter(function (r) { return r['코드'] === code && r['시각'] >= from; }).slice(-max)
     .map(function (r) { return { id: r['알림ID'], at: r['시각'], text: r['문구'] }; });
 }
 function subscribe_(s, a) {
