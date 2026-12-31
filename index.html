@@ -46,7 +46,7 @@ span.chip{display:inline-block}
 th{font-weight:600;color:var(--mute);font-size:13px}.name{text-align:left;position:sticky;left:0;background:var(--bg);font-weight:600}
 .x{color:var(--red);font-weight:700}.o{color:var(--blue);font-weight:700}
 label,.lab{display:block;font-weight:700;margin:24px 0 8px}
-input[type=text],textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:12px}
+input[type=text],input[type=url],textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:12px}
 .seg{display:flex;gap:8px}.wrap{flex-wrap:wrap}.wrap button{flex:1 1 40%}.seg button{flex:1}.seg [aria-pressed=true],.none[aria-pressed=true]{border:2px solid var(--blue);background:var(--soft);font-weight:700}
 .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
 .pics div{position:relative;aspect-ratio:3/4}.pics img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block}
@@ -64,7 +64,8 @@ dialog button{background:none;color:#fff;border-color:#fff8}dialog img{display:b
 #room button{background:var(--bg);color:var(--ink);border-color:var(--line)}#room .top button{color:#fff;border-color:#fff8}#room .main{background:var(--field);color:#fff}
 #rbody{padding:16px}.msg{max-width:86%;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--soft)}.msg.mine{margin-left:auto;background:var(--hi)}.msg p,dialog .msg p{margin:0;padding:0;white-space:pre-wrap}.msg small{color:var(--mute)}.msg.mine small{color:inherit}dialog .msg img{border-radius:8px;margin:8px 0 4px}
 .sys{text-align:center;color:var(--mute);font-size:14px;margin:0 0 12px}dialog p.sys,dialog p.err,dialog p.mute{padding:0 0 10px}
-.comp{border-top:1px solid var(--line);padding-top:14px}.comp .add{min-height:52px;padding:8px;margin:8px 0}.comp .pics{margin-top:8px}.comp .pics img{height:100%;margin:0}
+.comp{border-top:1px solid var(--line);padding-top:14px}.comp .add{min-height:52px;padding:8px;margin:8px 0}.comp .pics{margin-top:8px}.comp .yt{display:block;margin:12px 0}.comp .yt input{margin-top:6px}
+.msg.wide{width:100%;max-width:100%}.clip{margin:8px 0 4px}.clip iframe{display:block;width:100%;aspect-ratio:3/4;max-height:70vh;border:0;border-radius:8px;background:#000}.clip iframe[src*=youtube]{aspect-ratio:16/9}.clip a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:700}.clip small{display:block}.msg p a{color:inherit;word-break:break-all}.comp .pics img{height:100%;margin:0}
 .badge{display:inline-block;background:var(--red);color:var(--bg);border-radius:10px;padding:0 7px;font-size:13px;font-weight:700;margin-left:4px}
 .new{color:var(--red);font-weight:700}
 .rank{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:24px 0 4px}.rank strong{font-size:64px;line-height:1;color:var(--blue)}.rank span{font-size:20px;font-weight:600}
@@ -140,20 +141,60 @@ const answers = r => r.msgs.filter(x => x.who === '선생님').length;
 const isNew = r => answers(r) > Number(store.get(seenKey(r)) || 0);
 const needs = r => last(r) === '학생';
 const redraw = () => D.role === 'teacher' ? teacher() : student();
+/* 풀이 동영상 */
+const ytId = u => (String(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})(?![\w-])/) || [])[1] || '';
+const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+function clipInto(box, c) {
+  const yt = c[0] === 'y', id = encodeURIComponent(c.slice(2)), d = document.createElement('div'); d.className = 'clip';
+  d.innerHTML = `<iframe src="${yt ? 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&rel=0' : 'https://drive.google.com/file/d/' + id + '/preview'}" title="풀이 동영상" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><a target="_blank" rel="noopener" href="${yt ? 'https://www.youtube.com/watch?v=' + id : 'https://drive.google.com/file/d/' + id + '/view'}">크게 보기</a>${yt ? '' : '<small>방금 온 영상은 준비하는 데 몇 분 걸릴 수 있어요. 안 나오면 조금 뒤에 다시 열어보세요.</small>'}`;
+  box.append(d);
+}
+/* 구글 드라이브로 바로 올린다. 끊기면 올라간 곳부터 이어서 올린다. */
+async function upClip(file, tell) {
+  const { url } = await call('clip', { size: file.size, type: file.type });
+  const put = (body, range, prog) => new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open('PUT', url); x.setRequestHeader('Content-Range', range);
+    if (prog) x.upload.onprogress = prog;
+    x.onload = () => ok(x); x.onerror = x.onabort = () => no(new Error('끊김')); x.send(body);
+  });
+  let from = 0;
+  for (let n = 0; n < 6; n++) {
+    try {
+      const x = await put(from ? file.slice(from) : file, `bytes ${from}-${file.size - 1}/${file.size}`, e => tell(Math.min(99, Math.floor((from + e.loaded) / file.size * 100))));
+      if (x.status === 200 || x.status === 201) return 'v:' + JSON.parse(x.responseText).id;
+      if (x.status < 500 && x.status !== 308) break;
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 1500 * (n + 1)));
+    try {
+      const x = await put(null, `bytes */${file.size}`);
+      if (x.status === 200 || x.status === 201) return 'v:' + JSON.parse(x.responseText).id;
+      const m = (x.getResponseHeader('Range') || '').match(/-(\d+)$/); from = m ? +m[1] + 1 : 0;
+    } catch (e) {}
+  }
+  throw new Error('동영상을 올리지 못했어요. 인터넷 연결을 확인하고 다시 눌러주세요.');
+}
 function composer(box, label, send) {
-  let pics = [];
-  box.innerHTML = `<div class="comp"><textarea rows="3" maxlength="1000" aria-label="내용" placeholder="${D.role === 'teacher' ? '답변 쓰기' : '어디까지 풀었는지, 어디서 막혔는지 적어보세요'}"></textarea><div class="pics"></div><label class="add"><span>${D.role === 'teacher' ? '풀이 사진 붙이기' : '문제나 풀이 사진 붙이기'}</span><input type="file" accept="image/*" multiple></label><button class="main go" style="margin:4px 0">${label}</button><p class="err" role="alert"></p></div>`;
+  let pics = [], clips = []; const boss = D.role === 'teacher';
+  box.innerHTML = `<div class="comp"><textarea rows="3" maxlength="1000" aria-label="내용" placeholder="${D.role === 'teacher' ? '답변 쓰기' : '어디까지 풀었는지, 어디서 막혔는지 적어보세요'}"></textarea><div class="pics"></div><label class="add"><span>${D.role === 'teacher' ? '풀이 사진 붙이기' : '문제나 풀이 사진 붙이기'}</span><input type="file" accept="image/*" multiple></label>${boss ? '<label class="add"><span>풀이 동영상 찍기 또는 고르기</span><input type="file" class="vid" accept="video/*"></label><div class="clips"></div><label class="yt">유튜브 링크 (긴 해설일 때)<input type="url" inputmode="url" placeholder="https://youtu.be/..."></label>' : ''}<button class="main go" style="margin:4px 0">${label}</button><p class="err" role="alert"></p></div>`;
   const f = q => box.querySelector(q), err = f('.err'), b = f('.go');
   const draw = () => { f('.pics').innerHTML = pics.map((p, i) => `<div><img src="${p.src}" alt="붙인 사진 ${i + 1}"><button data-x="${i}" aria-label="사진 ${i + 1} 빼기">✕</button></div>`).join(''); };
   f('.pics').onclick = e => { const x = e.target.dataset.x; if (x && !b.disabled) { pics.splice(+x, 1); draw(); } };
+  const drawClips = () => { f('.clips').innerHTML = clips.map((c, i) => `<div class="row"><span><b>동영상</b> <small>${c.file.size < 1e6 ? '1MB 미만' : Math.round(c.file.size / 1e6) + 'MB'}</small></span><button data-v="${i}">빼기</button></div>`).join(''); };
+  if (boss) {
+    f('.vid').onchange = e => { const v = e.target.files[0]; e.target.value = ''; err.textContent = ''; if (!v) return; if (clips.length > 1) return err.textContent = '동영상은 한 번에 2개까지예요.'; if (v.size > 500 * 1024 * 1024) return err.textContent = '동영상이 너무 커요(500MB까지). 짧게 나눠 찍거나 유튜브 링크로 보내주세요.'; clips.push({ file: v }); drawClips(); };
+    f('.clips').onclick = e => { const v = e.target.dataset.v; if (v && !b.disabled) { clips.splice(+v, 1); drawClips(); } };
+  }
   f('input[type=file]').onchange = async e => { err.textContent = ''; for (const file of [...e.target.files].slice(0, 6 - pics.length)) try { pics.push({ src: await shrink(file) }); draw(); } catch (x) { err.textContent = msg(x); } e.target.value = ''; };
   b.onclick = async () => {
     const text = f('textarea').value.trim();
-    if (!text && !pics.length) return err.textContent = '내용을 쓰거나 사진을 올려주세요.';
+    const link = boss ? f('.yt input').value.trim() : '', y = ytId(link);
+    if (link && !y) return err.textContent = '유튜브 링크가 맞지 않아요. 유튜브에서 공유를 눌러 복사한 링크를 붙여넣어 주세요.';
+    if (!text && !pics.length && !clips.length && !y) return err.textContent = boss ? '내용을 쓰거나 사진, 동영상을 올려주세요.' : '내용을 쓰거나 사진을 올려주세요.';
     b.disabled = true; err.textContent = '';
     try {
       for (const [i, p] of pics.entries()) { b.textContent = `사진 올리는 중 ${i + 1}/${pics.length}`; p.id ||= await call('photo', { data: p.src.split(',')[1] }); }
-      b.textContent = '보내는 중'; await send(text, pics.map(p => p.id));
+      for (const [i, c] of clips.entries()) { const say = n => b.textContent = `동영상 올리는 중 ${clips.length > 1 ? `${i + 1}/${clips.length} · ` : ''}${n}% (앱을 닫지 마세요)`; if (!c.id) { say(0); c.id = await upClip(c.file, say); } }
+      b.textContent = '보내는 중'; await send(text, pics.map(p => p.id), clips.map(c => c.id).concat(y ? ['y:' + y] : []));
     } catch (e) { err.textContent = msg(e); b.textContent = label; b.disabled = false; }
   };
 }
@@ -174,8 +215,10 @@ function openRoom(ids) {
     for (const x of r.msgs) {
       if (x.who === '확인') { body.insertAdjacentHTML('beforeend', `<p class="sys">${esc(x.at.slice(5))} 선생님이 확인했어요</p>`); continue; }
       const d = document.createElement('div'); d.className = 'msg' + ((x.who === '선생님') === t ? ' mine' : '');
-      d.innerHTML = `<small>${x.who === '선생님' ? '선생님' : t ? esc(nameOf(r.code)) : '나'} · ${esc(x.at.slice(5))}</small><p></p>`; d.querySelector('p').textContent = x.text; body.append(d);
+      d.innerHTML = `<small>${x.who === '선생님' ? '선생님' : t ? esc(nameOf(r.code)) : '나'} · ${esc(x.at.slice(5))}</small><p></p>`; d.querySelector('p').innerHTML = x.who === '선생님' ? linkify(x.text) : esc(x.text); body.append(d);
       x.photos.forEach(id => photoInto(d, id, '붙인 사진'));
+      const cl = x.clips || []; if (cl.length || (x.who === '선생님' && ytId(x.text))) d.classList.add('wide');
+      cl.forEach(c => clipInto(d, c)); if (x.who === '선생님' && ytId(x.text)) clipInto(d, 'y:' + ytId(x.text));
     }
     if (!t) store.set(seenKey(r), answers(r));
     if (t && (needs(r) || (r.sub && !r.solved))) {
@@ -184,8 +227,8 @@ function openRoom(ids) {
     }
   } else body.insertAdjacentHTML('beforeend', `<p class="mute">같은 문제를 물어본 ${rs.length}명에게 똑같은 답변이 갑니다.</p>`);
   const box = document.createElement('div'); body.append(box);
-  composer(box, t ? (rs.length > 1 ? `${rs.length}명에게 답변 보내기` : '답변 보내기') : '보내기', async (text, photos) => {
-    D = await call('say', t ? { rooms: rs.map(x => x.id), text, photos } : { room: r.id, text, photos });
+  composer(box, t ? (rs.length > 1 ? `${rs.length}명에게 답변 보내기` : '답변 보내기') : '보내기', async (text, photos, clips) => {
+    D = await call('say', t ? { rooms: rs.map(x => x.id), text, photos, clips } : { room: r.id, text, photos });
     $('#room').close(); toast(t ? '답변을 보냈습니다' : '선생님께 보냈어요');
   });
   if (!$('#room').open) $('#room').showModal();
