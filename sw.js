@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-4', SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
+const V = 'truemath-hw-5', SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -10,4 +10,23 @@ self.addEventListener('fetch', e => {
   } else {
     e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
   }
+});
+/* 알림: 신호를 받으면 본인 문구를 서버에서 읽어와 띄운다. 못 읽어도 기본 문구는 반드시 띄운다. */
+async function show() {
+  let list = [], c;
+  try {
+    c = await caches.open('tmhw-auth');
+    const a = await (await c.match('auth')).json(), seen = await (await c.match('seen'))?.json() || [];
+    const r = await fetch('https://script.google.com/macros/s/' + a.api + '/exec', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'inbox', key: a.key }), signal: AbortSignal.timeout(20000) });
+    const j = await r.json();
+    if (j.ok) list = j.data.filter(n => !seen.includes(n.id)).slice(-3);
+    await c.put('seen', new Response(JSON.stringify([...seen, ...list.map(n => n.id)].slice(-30))));
+  } catch (e) {}
+  if (!list.length) list = [{ id: 'news', text: '선생님이 보낸 새 소식이 있어요. 눌러서 확인해 주세요.' }];
+  await Promise.all(list.map(n => self.registration.showNotification('트루매쓰 숙제', { body: n.text, tag: n.id, icon: 'icon-192.png', badge: 'icon-192.png', lang: 'ko' })));
+}
+self.addEventListener('push', e => e.waitUntil(show()));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(w => w.length ? w[0].focus() : self.clients.openWindow('./')));
 });

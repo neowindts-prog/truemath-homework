@@ -6,6 +6,8 @@ const HEADS = {
   '제출': ['제출ID', '제출시각', '코드', '이름', '수업일', '질문', '메모', '사진', '해결한질문', '반'],
   '기록': ['시각', '종류', '코드', '수업일', '점수', '반'],
   '대화': ['시각', '방', '코드', '제목', '보낸이', '내용', '사진'],
+  '알림': ['시각', '알림ID', '코드', '문구'],
+  '구독': ['시각', '코드', '주소'],
   '설정': ['항목', '값']
 };
 const DEFAULTS = [
@@ -81,11 +83,15 @@ function api(action, key, arg) {
   if (action === 'say') return say_(me, arg);
   if (me.teacher) {
     if (action === 'check') return check_(arg);
+    if (action === 'notify') return notify_(arg);
     if (action === 'solve') return solve_(arg);
     if (action === 'log') return log_(arg);
     if (action === 'unlog') return unlog_(arg);
   } else {
     if (action === 'submit') return submit_(me.student, arg);
+    if (action === 'sub') return subscribe_(me.student, arg);
+    if (action === 'unsub') return unsubscribe_(me.student, arg);
+    if (action === 'inbox') return notices_(me.student['코드'], 1);
   }
   throw new Error('할 수 없는 작업입니다.');
 }
@@ -129,6 +135,7 @@ function init_() {
 
 function rows_(name) {
   const s = book_().getSheetByName(name);
+  if (!s) return [];
   const last = s.getLastRow();
   if (last < 2) return [];
   const h = HEADS[name];
@@ -139,7 +146,12 @@ function rows_(name) {
   });
 }
 function add_(name, values) {
-  const s = book_().getSheetByName(name);
+  let s = book_().getSheetByName(name);
+  if (!s) {
+    s = book_().insertSheet(name);
+    s.getRange(1, 1, 1, HEADS[name].length).setNumberFormat('@').setValues([HEADS[name]]).setFontWeight('bold');
+    s.setFrozenRows(1);
+  }
   s.getRange(s.getLastRow() + 1, 1, 1, values.length).setNumberFormat('@').setValues([values]);
 }
 function put_(name, row, col, v) {
@@ -294,7 +306,7 @@ function loadStudent_(s) {
   return {
     role: 'student', today: today_(), lag: lag_(), name: s['이름'],
     subs: all.filter(function (r) { return r.code === s['코드'] && r.lesson >= from; }),
-    talks: talks_(from, s['코드']),
+    talks: talks_(from, s['코드']), vapid: vapidKey_().pub, notices: notices_(s['코드'], 3),
     classes: everyone.filter(function (e) { return e.code === s['코드'] && nextLessons_(e.days, 1).length; }).map(function (e) {
       const mates = everyone.filter(function (m) { return m.cls === e.cls; }), b = board_(mates, all, logs, set);
       const me = b.list.filter(function (o) { return o.code === e.code; })[0];
@@ -317,7 +329,7 @@ function loadStudent_(s) {
 }
 
 function loadTeacher_() {
-  const from = addDays_(today_(), -63), set = settings_(), logs = logs_();
+  const from = addDays_(today_(), -63), set = settings_(), logs = logs_(), subs = rows_('구독');
   const list = enroll_(students_(true)), all = rows_('제출').map(sub_), boards = {};
   list.forEach(function (r) {
     if (r.days && !boards[r.cls]) boards[r.cls] = board_(list.filter(function (x) { return x.cls === r.cls; }), all, logs, set);
@@ -329,6 +341,7 @@ function loadTeacher_() {
       return {
         id: r.code + '@' + r.cls, code: r.code, name: r.name, school: r.s['학교'], cls: r.cls,
         days: r.days, call: r.s['부를이름'], since: r.since, phone: r.s['전화번호'],
+        push: subs.some(function (x) { return x['코드'] === r.code; }),
         joined: logs.some(function (x) { return x.type === '로그인' && x.code === r.code; })
       };
     }),
@@ -421,6 +434,9 @@ function say_(me, a) {
       if (r.sub) mark_(r.sub, r.title, !!me.teacher);
     });
   });
+  if (me.teacher) {
+    try { tell_(rooms.map(function (r) { return { code: r.code, text: '선생님 답변이 왔어요: ' + r.title }; })); } catch (x) { console.error(x); }
+  }
   return me.teacher ? loadTeacher_() : loadStudent_(me.student);
 }
 function check_(a) {
@@ -446,4 +462,133 @@ function unlog_(a) {
     });
     return true;
   });
+}
+
+/* ---------- 휴대폰 알림 (웹 푸시) ----------
+   알림 자체에는 내용을 싣지 않는다. 앱이 신호를 받으면 본인 알림 문구를 서버에서 읽어와 띄운다. */
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)\//;
+
+/* 편집기에서 한 번 실행하면 알림 전송 권한을 묻는다 */
+function allowPush() {
+  UrlFetchApp.fetch('https://fcm.googleapis.com/', { muteHttpExceptions: true });
+}
+
+function notices_(code, days) {
+  const from = addDays_(today_(), -days);
+  return rows_('알림').filter(function (r) { return r['코드'] === code && r['시각'] >= from; }).slice(-5)
+    .map(function (r) { return { id: r['알림ID'], at: r['시각'], text: r['문구'] }; });
+}
+function subscribe_(s, a) {
+  const url = String(a.endpoint || '');
+  if (!PUSH_HOSTS.test(url) || url.length > 1500) throw new Error('이 브라우저는 알림을 지원하지 않습니다.');
+  locked_(function () { drop_([url]); add_('구독', [now_(), s['코드'], url]); });
+  return true;
+}
+function unsubscribe_(s, a) {
+  const mine = rows_('구독').some(function (r) { return r['코드'] === s['코드'] && r['주소'] === a.endpoint; });
+  if (mine) locked_(function () { drop_([a.endpoint]); });
+  return true;
+}
+function drop_(urls) {
+  rows_('구독').reverse().forEach(function (r) { if (urls.indexOf(r['주소']) >= 0) book_().getSheetByName('구독').deleteRow(r._row); });
+}
+
+/* 선생님이 보내는 독촉 알림. 실제로 전달된 학생만 독촉 기록에 남긴다. */
+function notify_(a) {
+  const items = (a.items || []).slice(0, 80).map(function (x) {
+    return { code: clean_(x.code, 40), cls: clean_(x.cls, 60), lesson: clean_(x.lesson, 10), text: clean_(x.text, 300) };
+  }).filter(function (x) { return x.code && x.text; });
+  const seen = {}, once = items.filter(function (x) { return seen[x.code] ? false : (seen[x.code] = true); });
+  const sent = tell_(once), at = now_();
+  locked_(function () {
+    items.forEach(function (x) { if (sent.indexOf(x.code) >= 0) add_('기록', [at, '독촉', x.code, x.lesson, '', x.cls]); });
+  });
+  return { at: at, sent: sent };
+}
+function tell_(items) {
+  locked_(function () { items.forEach(function (x) { add_('알림', [now_(), token_().slice(0, 12), x.code, x.text]); }); });
+  const codes = items.map(function (x) { return x.code; });
+  const subs = rows_('구독').filter(function (r) { return codes.indexOf(r['코드']) >= 0 && PUSH_HOSTS.test(r['주소']); });
+  if (!subs.length) return [];
+  const auth = {}, sent = [], dead = [];
+  const reqs = subs.map(function (r) {
+    const origin = r['주소'].split('/').slice(0, 3).join('/');
+    auth[origin] = auth[origin] || vapidAuth_(origin);
+    return { url: r['주소'], method: 'post', payload: '', muteHttpExceptions: true, headers: { TTL: '86400', Urgency: 'high', Authorization: auth[origin] } };
+  });
+  UrlFetchApp.fetchAll(reqs).forEach(function (res, i) {
+    const n = res.getResponseCode();
+    if (n >= 200 && n < 300) { if (sent.indexOf(subs[i]['코드']) < 0) sent.push(subs[i]['코드']); }
+    else if (n === 404 || n === 410) dead.push(subs[i]['주소']);
+    else console.error('push ' + n + ' ' + res.getContentText().slice(0, 300));
+  });
+  if (dead.length) locked_(function () { drop_(dead); });
+  return sent;
+}
+
+/* 알림 서버에 "트루매쓰가 보낸 것"임을 증명하는 서명 (VAPID, ES256) */
+const EC = {
+  p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+  n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+  g: [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')]
+};
+function mod_(a, m) { const r = a % m; return r < BigInt(0) ? r + m : r; }
+function inv_(a, m) {
+  let r0 = m, r1 = mod_(a, m), t0 = BigInt(0), t1 = BigInt(1);
+  while (r1 > BigInt(0)) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [t0, t1] = [t1, t0 - q * t1]; }
+  return mod_(t0, m);
+}
+function mulG_(k) {
+  const p = EC.p, B = BigInt, gx = EC.g[0], gy = EC.g[1], bits = k.toString(2);
+  let X = B(0), Y = B(1), Z = B(0);
+  for (let i = 0; i < bits.length; i++) {
+    if (Z !== B(0)) {
+      const d = mod_(Z * Z, p), g = mod_(Y * Y, p), b = mod_(X * g, p), al = mod_(B(3) * (X - d) * (X + d), p);
+      const x3 = mod_(al * al - B(8) * b, p), z3 = mod_((Y + Z) * (Y + Z) - g - d, p);
+      Y = mod_(al * (B(4) * b - x3) - B(8) * g * g, p); X = x3; Z = z3;
+    }
+    if (bits.charAt(i) === '1') {
+      if (Z === B(0)) { X = gx; Y = gy; Z = B(1); continue; }
+      const z2 = mod_(Z * Z, p), h = mod_(gx * z2 - X, p), r = mod_(gy * z2 * Z - Y, p), h2 = mod_(h * h, p), h3 = mod_(h * h2, p), v = mod_(X * h2, p);
+      const x3 = mod_(r * r - h3 - B(2) * v, p);
+      Y = mod_(r * (v - x3) - Y * h3, p); X = x3; Z = mod_(Z * h, p);
+    }
+  }
+  const zi = inv_(Z, p), zi2 = mod_(zi * zi, p);
+  return [mod_(X * zi2, p), mod_(Y * zi2 * zi, p)];
+}
+function hex_(n) { return n.toString(16).padStart(64, '0'); }
+function sha_(text) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8)
+    .map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('');
+}
+function b64_(hex) {
+  const bytes = hex.match(/../g).map(function (h) { const v = parseInt(h, 16); return v > 127 ? v - 256 : v; });
+  return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+function text64_(t) { return Utilities.base64EncodeWebSafe(t, Utilities.Charset.UTF_8).replace(/=+$/, ''); }
+function random_() { return mod_(BigInt('0x' + sha_(token_() + token_()) + sha_(token_() + token_()).slice(0, 32)), EC.n - BigInt(1)) + BigInt(1); }
+function vapidKey_() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('VAPID')) {
+    locked_(function () {
+      if (props.getProperty('VAPID')) return;
+      const d = random_(), q = mulG_(d);
+      props.setProperty('VAPID', hex_(d) + ' ' + b64_('04' + hex_(q[0]) + hex_(q[1])));
+    });
+  }
+  const v = props.getProperty('VAPID').split(' ');
+  return { d: BigInt('0x' + v[0]), pub: v[1] };
+}
+function vapidAuth_(origin) {
+  const key = vapidKey_(), app = String(PropertiesService.getScriptProperties().getProperty('APP') || 'https://neowindts-prog.github.io');
+  const body = text64_('{"typ":"JWT","alg":"ES256"}') + '.' + text64_(JSON.stringify({ aud: origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: app }));
+  const e = BigInt('0x' + sha_(body));
+  let r = BigInt(0), s = BigInt(0);
+  while (r === BigInt(0) || s === BigInt(0)) {
+    const k = random_();
+    r = mod_(mulG_(k)[0], EC.n);
+    s = mod_(inv_(k, EC.n) * (e + r * key.d), EC.n);
+  }
+  return 'vapid t=' + body + '.' + b64_(hex_(r) + hex_(s)) + ', k=' + key.pub;
 }
