@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-5', SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
+const V = 'truemath-hw-6', SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

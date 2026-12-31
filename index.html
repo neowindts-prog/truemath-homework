@@ -332,7 +332,9 @@ function callName(s) {
   const c = n.charCodeAt(n.length - 1) - 0xAC00;
   return c >= 0 && c < 11172 ? n + (c % 28 ? '아' : '야') : n;
 }
-const nudge = s => D.template.split('{이름}').join(callName(s)).split('{링크}').join(D.appUrl || '').trim();
+/* 독촉할 때마다 1차, 2차, 3차 문구로 점점 강해진다 */
+const nudges = (s, l) => D.logs.filter(x => x.type === '독촉' && x.code === s.code && x.cls === s.cls && x.lesson === l);
+const nudge = (s, l) => { const n = nudges(s, l).length, t = D.templates || [D.template]; return t[Math.min(n, t.length - 1)].split('{이름}').join(callName(s)).split('{횟수}').join(n + 1).split('{링크}').join('').trim(); };
 const has = (type, s, l) => D.logs.find(x => x.type === type && x.code === s.code && x.cls === s.cls && x.lesson === l);
 function state(s, l) {
   const subs = D.subs.filter(x => x.code === s.code && x.cls === s.cls && x.lesson === l);
@@ -380,10 +382,10 @@ function now(list) {
   const todo = of('miss', 'wait'), done = of('ok', 'late'), skip = of('skip');
   let h = names.length > 1 ? `<div class="seg wrap" style="margin-top:16px">${['', ...names].map(c => `<button data-pick="${esc(c)}" aria-pressed="${c === pickCls}">${esc(c || '전체')}</button>`).join('')}</div>` : '';
   const onn = [...new Set(todo.filter(x => x.s.push).map(x => x.s.code))].length;
-  if (todo.length) h += `<h2>아직 안 온 학생 <small>${todo.length}명</small></h2>${onn ? `<button class="main" data-all="${onn}">알림 켠 ${onn}명에게 독촉 알림 보내기</button>` : ''}` + todo.map(({ s, k }) => {
-    const r = D.logs.filter(x => x.type === '독촉' && x.code === s.code && x.cls === s.cls && x.lesson === lesson).pop();
-    return `<div class="row"><div class="who">${info(s)}<br><small>${r ? esc(r.at.slice(5)) + ' 독촉함' : k === 'miss' ? '<span class="late">마감 지남</span>' : '마감 전'}</small></div>
-    <button data-skip="${esc(s.id)}">이번엔 제외</button><button class="${k === 'miss' && !r && !s.push ? 'main' : ''}" data-nudge="${esc(s.id)}">문구 복사</button>${s.push ? `<button class="${k === 'miss' && !r ? 'main' : ''}" data-ping="${esc(s.id)}">알림 보내기</button>` : ''}</div>`;
+  if (todo.length) h += `<h2>아직 안 온 학생 <small>${todo.length}명</small></h2>${onn ? `<button class="main" data-all="${onn}">알림 켠 ${onn}명에게 독촉 푸시</button>` : ''}` + todo.map(({ s, k }) => {
+    const did = nudges(s, lesson), r = did[did.length - 1];
+    return `<div class="row"><div class="who">${info(s)}<br><small>${r ? `<span class="late">독촉 ${did.length}번</span> · 마지막 ${esc(r.at.slice(5))}` : k === 'miss' ? '<span class="late">마감 지남</span>' : '마감 전'}${s.push ? '' : ' · 알림 꺼짐'}</small></div>
+    <button data-skip="${esc(s.id)}">이번엔 제외</button><button class="${s.push ? 'main' : ''}" data-ping="${esc(s.id)}">독촉 푸시${did.length ? ` ${did.length + 1}차` : ''}</button></div>`;
   }).join('');
   if (done.length) h += `<h2>제출한 학생 <small>${done.length}명</small></h2>` + done.map(({ s, subs }) => subs.map((u, i) => `<div class="row"><div class="who">${info(s)}<br><small>${esc(u.at.slice(5))}${i ? ' 추가 제출' : ''}${isLate(u) ? ' · <span class="late">늦음</span>' : ''}</small></div>
     <button data-view="${esc(u.id)}">사진 ${u.photos.length}장</button>${chips(u)}${u.memo ? `<small style="flex-basis:100%">"${esc(u.memo)}"</small>` : ''}</div>`).join('')).join('');
@@ -439,12 +441,22 @@ app.addEventListener('click', async e => {
   else if (d.ping || d.all) {
     if (d.all && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = `한 번 더 누르면 ${d.all}명에게 보냅니다`; return; }
     const l = lesson, to = d.ping ? [stu(d.ping)] : roster(l).filter(s => s.push && (!pickCls || s.cls === pickCls) && ['miss', 'wait'].includes(state(s, l).k));
-    b.disabled = true; b.textContent = '보내는 중';
+    b.disabled = true;
+    if (d.ping && !to[0].push) {
+      /* 알림을 안 켠 학생: 푸시가 갈 수 없으니 같은 문구를 복사해 준다 */
+      const s = to[0], ok = await copy(nudge(s, l) + '\n' + (D.appUrl || ''));
+      if (!ok) { b.disabled = false; return toast('복사가 막혔습니다. 다른 브라우저로 열어주세요'); }
+      toast(s.name + ' 학생은 알림이 꺼져 있어 문구를 복사했습니다. 카톡에 붙여넣으세요');
+      try { const at = await call('log', { type: '독촉', code: s.code, cls: s.cls, lesson: l }); D.logs.push({ at, type: '독촉', code: s.code, cls: s.cls, lesson: l }); } catch (x) { toast(msg(x)); }
+      return teacher();
+    }
+    b.textContent = '보내는 중';
     try {
-      const r = await call('notify', { items: to.map(s => ({ code: s.code, cls: s.cls, lesson: l, text: D.template.split('{이름}').join(callName(s)).split('{링크}').join('').trim() })) });
+      const r = await call('notify', { items: to.map(s => ({ code: s.code, cls: s.cls, lesson: l, text: nudge(s, l) })) });
       to.forEach(s => { if (r.sent.includes(s.code)) D.logs.push({ at: r.at, type: '독촉', code: s.code, cls: s.cls, lesson: l }); });
       const all = new Set(to.map(s => s.code)).size;
-      toast(r.sent.length === all ? `${all}명에게 알림을 보냈습니다` : `${all}명 중 ${r.sent.length}명에게 보냈습니다. 나머지는 문구를 복사해 보내주세요`);
+      toast(r.sent.length === all ? (d.ping ? to[0].name + ' 학생에게 독촉 푸시를 보냈습니다' : `${all}명에게 독촉 푸시를 보냈습니다`) : `${all}명 중 ${r.sent.length}명에게 보냈습니다. 나머지는 알림이 꺼져 있습니다`);
+      if (r.sent.length < all) try { D = await call('load'); } catch (x) {}
     } catch (x) { toast(msg(x)); }
     teacher();
   }
@@ -452,10 +464,8 @@ app.addEventListener('click', async e => {
   else if (d.go) { lesson = d.go; teacher(); }
   else if (d.tab) { tab = d.tab; teacher(); }
   else if (d.invite) toast(!D.appUrl ? '시트 메뉴 [숙제앱 > 2. 링크 만들기]를 먼저 해주세요' : await copy(invite()) ? '안내 문구 복사 완료' : '복사가 막혔습니다. 다른 브라우저로 열어주세요');
-  else if (d.nudge || d.skip) {
-    const s = stu(d.nudge || d.skip), type = d.nudge ? '독촉' : '제외', l = lesson;
-    if (d.nudge && !await copy(nudge(s))) return toast('복사가 막혔습니다. 다른 브라우저로 열어주세요');
-    if (d.nudge) toast(s.name + ' 독촉 문구 복사 완료. 카톡에 붙여넣으세요');
+  else if (d.skip) {
+    const s = stu(d.skip), type = '제외', l = lesson;
     b.disabled = true;
     try { const at = await call('log', { type, code: s.code, cls: s.cls, lesson: l }); D.logs.push({ at, type, code: s.code, cls: s.cls, lesson: l }); } catch (x) { toast(msg(x)); }
     teacher();

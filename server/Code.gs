@@ -12,7 +12,9 @@ const HEADS = {
 };
 const DEFAULTS = [
   ['마감일수', '2'],
-  ['독촉문구', '{이름}, 트루매쓰 태수쌤이야. 숙제한 거 사진 찍고 질문할 문제 번호를 어제까지 보내는건데...안 왔음. 오늘 밤 10시까지는 꼭 보내줘~\n{링크}'],
+  ['독촉문구1', '{이름} 아직 숙제를 제출하지 않았어. 얼릉 숙제 찍고 질문 보내줘'],
+  ['독촉문구2', '{이름}, 아까 말했는데 숙제가 아직도 안 왔어! 미루지 말고 지금 숙제 찍고 질문까지 보내줘.'],
+  ['독촉문구3', '{이름}, 벌써 {횟수}번째 말하는 거야. 선생님 계속 기다리고 있어. 다른 거 멈추고 지금 당장 숙제 올려!'],
   ['선생님링크', ''],
   ['학생링크', ''],
   ['점수_제시간', '10'],
@@ -335,7 +337,7 @@ function loadTeacher_() {
     if (r.days && !boards[r.cls]) boards[r.cls] = board_(list.filter(function (x) { return x.cls === r.cls; }), all, logs, set);
   });
   return {
-    role: 'teacher', today: today_(), lag: lag_(), template: set['독촉문구'] || DEFAULTS[1][1],
+    role: 'teacher', today: today_(), lag: lag_(), templates: [1, 2, 3].map(function (n) { return set['독촉문구' + n] || DEFAULTS[n][1]; }),
     appUrl: PropertiesService.getScriptProperties().getProperty('URL') || '',
     students: list.map(function (r) {
       return {
