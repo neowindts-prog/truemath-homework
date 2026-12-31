@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-10', SHELL = ['./', 'manifest.webmanifest', 'logo-192.png', 'logo-180.png'];
+const V = 'truemath-hw-11', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -30,7 +30,7 @@ async function show() {
     await c.put('count', new Response(String(n)));
     if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
   } catch (e) {}
-  await Promise.all(list.map(n => self.registration.showNotification('트루매쓰 숙제', { body: n.text, tag: n.id, icon: 'logo-192.png', badge: 'badge-96.png', lang: 'ko' })));
+  await Promise.all(list.map(n => self.registration.showNotification('트루매쓰 숙제', { body: n.text, tag: n.id, icon: 'truemath-192.png', badge: 'badge-96.png', lang: 'ko' })));
   (await self.clients.matchAll({ type: 'window' })).forEach(x => x.postMessage('new'));
 }
 self.addEventListener('push', e => e.waitUntil(show()));
