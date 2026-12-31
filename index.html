@@ -44,12 +44,13 @@ th{font-weight:600;color:var(--mute);font-size:13px}.name{text-align:left;positi
 .x{color:var(--red);font-weight:700}.o{color:var(--blue);font-weight:700}
 label,.lab{display:block;font-weight:700;margin:24px 0 8px}
 input[type=text],textarea{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:12px}
-.seg{display:flex;gap:8px}.seg button{flex:1}.seg [aria-pressed=true],.none[aria-pressed=true]{border:2px solid var(--blue);background:var(--soft);font-weight:700}
+.seg{display:flex;gap:8px}.wrap{flex-wrap:wrap}.wrap button{flex:1 1 40%}.seg button{flex:1}.seg [aria-pressed=true],.none[aria-pressed=true]{border:2px solid var(--blue);background:var(--soft);font-weight:700}
 .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
 .pics div{position:relative;aspect-ratio:3/4}.pics img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block}
 .pics div button{position:absolute;right:4px;top:4px;min-height:44px;width:44px;padding:0;background:#000b;color:#fff;border:0}
 .add{display:grid;place-items:center;border:2px dashed var(--blue);border-radius:8px;min-height:110px;color:var(--blue);font-weight:700;cursor:pointer;margin:0;text-align:center;padding:12px}
 .add:focus-within{outline:3px solid var(--blue)}.add input{position:absolute;opacity:0;width:1px;height:1px}
+.tel{display:flex;align-items:center;gap:10px;font-size:26px;font-weight:700}.tel span{flex:none}.tel input{font-size:26px;letter-spacing:.04em}
 .go{width:100%;min-height:56px;font-size:18px;margin:24px 0 8px}
 .err{color:var(--red);font-weight:600;min-height:1.5em;margin:0}
 dialog{border:0;padding:0;width:min(900px,100vw);max-width:none;height:100dvh;max-height:none;margin:auto;background:#111522;color:#fff}
@@ -96,7 +97,7 @@ const add = (d, n) => { const p = d.split('-').map(Number); return new Date(Date
 const dow = d => '일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()];
 const md = d => { const p = d.split('-').map(Number); return p[1] + '월 ' + p[2] + '일(' + dow(d) + ')'; };
 const short = d => d.split('-').slice(1).map(Number).join('/');
-let D, tab = 'now', stab = 'hw', lesson, picked = [], none = false, busy = false, tt, draft = { q: '', memo: '' }, loadedAt = 0;
+let D, tab = 'now', stab = 'hw', cls = '', C, lesson, picked = [], none = false, busy = false, tt, draft = { q: '', memo: '' }, loadedAt = 0;
 const toast = t => { $('#toast').textContent = t; clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 2600); };
 const due = l => add(l, -D.lag);
 const isLate = s => s.at.slice(0, 10) > due(s.lesson);
@@ -208,20 +209,23 @@ function shrink(file) {
   });
 }
 function student() {
-  if (!D.lessons.length) return fail('수업 요일이 아직 등록되지 않았어요. 선생님께 말씀해 주세요.');
-  if (!D.lessons.includes(lesson)) lesson = D.lessons[0];
-  const mine = D.subs.filter(s => s.lesson === lesson), over = D.today > due(lesson), me = D.board.me, fresh = rooms().filter(isNew).length;
-  app.innerHTML = `<header><div class="in"><p>${esc(D.name)} · ${esc(D.cls)}</p>
+  if (!D.classes.length) return fail('수업 요일이 아직 등록되지 않았어요. 선생님께 말씀해 주세요.');
+  const sent = (c, l) => D.subs.some(x => x.cls === c.cls && x.lesson === l);
+  if (!D.classes.some(c => c.cls === cls)) cls = (D.classes.filter(c => !sent(c, c.lessons[0])).sort((a, b) => a.lessons[0] < b.lessons[0] ? -1 : 1)[0] || D.classes[0]).cls;
+  C = D.classes.find(c => c.cls === cls);
+  if (!C.lessons.includes(lesson)) lesson = C.lessons[0];
+  const mine = D.subs.filter(s => s.cls === cls && s.lesson === lesson), over = D.today > due(lesson), me = C.board.me, fresh = rooms().filter(isNew).length;
+  app.innerHTML = `<header><div class="in"><p>${esc(D.name)} · ${esc(cls)}</p>
   <h1>${mine.length ? '제출했어요' : over ? '마감이 지났어요' : '숙제 올리기'}</h1>
   <p>${md(lesson)} 수업 숙제 · ${md(due(lesson))}까지${over && !mine.length ? '. 지금이라도 올려주세요.' : ''}</p></div></header>
-  <main class="in"><div class="tabs" role="tablist">${[['hw', '숙제'], ['qa', '질문' + (fresh ? `<span class="badge">${fresh}</span>` : '')], ['top', `점수판 ${me.rank}등`]].map(t => `<button role="tab" data-stab="${t[0]}" aria-selected="${stab === t[0]}">${t[1]}</button>`).join('')}</div><div id="pane"></div></main>`;
+  <main class="in"><div class="tabs" role="tablist">${[['hw', '숙제'], ['qa', '질문' + (fresh ? `<span class="badge">${fresh}</span>` : '')], ['top', `점수판 ${me.rank}등`]].map(t => `<button role="tab" data-stab="${t[0]}" aria-selected="${stab === t[0]}">${t[1]}</button>`).join('')}</div>${stab !== 'qa' && D.classes.length > 1 ? `<p class="lab">어느 반이에요?</p><div class="seg wrap">${D.classes.map(c => `<button data-cls="${esc(c.cls)}" aria-pressed="${c.cls === cls}">${esc(c.cls)}${sent(c, c.lessons[0]) ? ' ✓' : ''}</button>`).join('')}</div>` : ''}<div id="pane"></div></main>`;
   ({ hw: paneHw, qa: paneQa, top: paneTop })[stab](mine);
 }
 const roomLabel = r => isNew(r) ? '<span class="new">새 답변이 왔어요</span>' : needs(r) ? '답변 기다리는 중' : last(r) === '선생님' ? '답변 완료' : last(r) === '확인' ? '선생님이 확인했어요' : r.solved ? '해결' : '답변 기다리는 중';
 function paneQa() {
   const list = rooms();
   $('#pane').innerHTML = `<h2>모르는 문제 물어보기</h2><label for="qt" style="margin-top:12px">어떤 문제예요?</label><input id="qt" type="text" maxlength="60" autocomplete="off" placeholder="예: 블랙라벨 34쪽 13번"><div id="qbox" style="margin-top:8px"></div>
-  <h2>내 질문</h2>${list.length ? list.map(r => `<div class="row"><div class="who"><b>${esc(r.title)}</b><br><small>${r.sub ? md(r.sub.lesson) + ' 숙제' : esc(r.at.slice(5))} · ${roomLabel(r)}</small></div><button data-room="${esc(r.id)}">${answers(r) ? '답변 보기' : '열기'}</button></div>`).join('') : '<p class="empty">아직 질문이 없어요. 막힌 문제를 찍어서 보내보세요.</p>'}`;
+  <h2>내 질문</h2>${list.length ? list.map(r => `<div class="row"><div class="who"><b>${esc(r.title)}</b><br><small>${r.sub ? md(r.sub.lesson) + ' ' + esc(r.sub.cls) : esc(r.at.slice(5))} · ${roomLabel(r)}</small></div><button data-room="${esc(r.id)}">${answers(r) ? '답변 보기' : '열기'}</button></div>`).join('') : '<p class="empty">아직 질문이 없어요. 막힌 문제를 찍어서 보내보세요.</p>'}`;
   composer($('#qbox'), '선생님께 질문 보내기', async (text, photos) => {
     const title = $('#qt').value.trim(); if (!title) throw new Error('어떤 문제인지 적어주세요.');
     D = await call('say', { title, text, photos }); student(); scrollTo(0, 0); toast('질문을 보냈어요');
@@ -230,22 +234,22 @@ function paneQa() {
 const bars = (list, extra) => { const top = Math.max(1, ...list.map(o => o.pts)); return list.map(o => `<div class="bar ${o.me ? 'me' : ''}"><span class="r">${o.rank}등</span><span><b>${esc(o.name)}</b>${o.me ? ' (나)' : ''} <small class="mute">${o.streak > 1 ? '연속 ' + o.streak + '번' : ''}</small></span><b>${o.pts}점</b><i style="width:${Math.max(0, o.pts) / top * 100}%"></i>${extra ? extra(o) : ''}</div>`).join(''); };
 const rules = p => `<ul class="rules"><li><span>마감(수업 ${D.lag}일 전)까지 제출</span><b>+${p.ontime}</b></li><li><span>마감 하루 전이나 더 일찍 제출</span><b>+${p.early}</b></li><li><span>모르는 문제 질문하기 (수업마다 한 번)</span><b>+${p.ask}</b></li><li><span>연속으로 마감 지키기</span><b>+1씩, 최대 +${p.streak}</b></li><li><span>늦게라도 제출</span><b>+${p.late}</b></li><li><span>선생님 가산점</span><b>+${p.extra}</b></li></ul>`;
 function paneTop() {
-  const b = D.board, m = b.me, pr = D.progress[D.lessons.indexOf(lesson)], i = +b.month.slice(5);
+  const b = C.board, m = b.me, pr = { total: C.total, done: C.done[C.lessons.indexOf(lesson)] }, i = +b.month.slice(5);
   const gap = b.total < 2 ? '' : b.gap ? `${b.gap}점만 더 따면 바로 위 친구를 따라잡아요.` : m.pts ? '지금 1등! 다음 숙제도 마감 전에 내면 지킬 수 있어요.' : '아직 아무도 점수가 없어요. 먼저 내면 바로 1등이에요.';
   $('#pane').innerHTML = `<div class="rank"><strong>${m.rank}등</strong><span>${m.pts}점${m.streak > 1 ? ` · 연속 ${m.streak}번 성공` : ''}</span></div><p>${gap}</p>
-  <h2>${i}월 ${esc(D.cls)} 점수판 <small>${b.total}명</small></h2>${bars(b.list)}
+  <h2>${i}월 ${esc(cls)} 점수판 <small>${b.total}명</small></h2>${bars(b.list)}
   <p>${md(lesson)} 수업 숙제는 우리 반 ${pr.total}명 중 <b>${pr.done}명</b>이 냈어요.</p>
   <h2>점수 얻는 법</h2>${rules(b.points)}<p class="mute">점수판은 매달 0점에서 새로 시작해요.</p>`;
 }
 function paneHw(mine) {
-  $('#pane').innerHTML = `<p class="lab">어느 수업 숙제예요?</p><div class="seg">${D.lessons.map(l => `<button data-lesson="${l}" aria-pressed="${l === lesson}">${md(l)}</button>`).join('')}</div>
+  $('#pane').innerHTML = `<p class="lab">어느 수업 숙제예요?</p><div class="seg">${C.lessons.map(l => `<button data-lesson="${l}" aria-pressed="${l === lesson}">${md(l)}</button>`).join('')}</div>
   <p class="lab">1. 숙제 사진</p><div class="pics" id="pics"></div>
   <label class="add" style="margin-top:8px"><span>사진 찍기 또는 고르기<br><small>여러 장을 한 번에 골라도 돼요</small></span><input id="file" type="file" accept="image/*" multiple></label>
   <label for="q">2. 질문할 문제 번호</label><input id="q" type="text" placeholder="예: 13, 14, 26" autocomplete="off">
   <button class="none" id="none" aria-pressed="false" style="margin-top:8px">질문 없음</button>
   <label for="memo">선생님께 한마디 <small class="mute">(안 써도 돼요)</small></label><textarea id="memo" rows="2" maxlength="300"></textarea>
   <button class="main go" id="send">${mine.length ? '추가로 제출하기' : '제출하기'}</button><p class="err" id="err" role="alert"></p>
-  <h2>내가 낸 숙제</h2>${D.subs.length ? D.subs.slice().reverse().map(s => `<div class="row"><div class="who"><b>${md(s.lesson)} 수업</b><br><small>${esc(s.at)} 제출${isLate(s) ? ' · <span class="late">늦음</span>' : ''}</small></div>
+  <h2>내가 낸 숙제</h2>${D.subs.length ? D.subs.slice().reverse().map(s => `<div class="row"><div class="who"><b>${md(s.lesson)} ${esc(s.cls)}</b><br><small>${esc(s.at)} 제출${isLate(s) ? ' · <span class="late">늦음</span>' : ''}</small></div>
   <button data-view="${esc(s.id)}">사진 ${s.photos.length}장</button>
   ${chips(s)}</div>`).join('') : '<p class="empty">아직 낸 숙제가 없어요.</p>'}<button id="logout" style="margin-top:32px">로그아웃</button>`;
   $('#q').value = draft.q; $('#memo').value = draft.memo;
@@ -272,15 +276,15 @@ async function send() {
   if (!picked.length) return err.textContent = '숙제 사진을 먼저 올려주세요.';
   if (!questions.length && !none) return err.textContent = '질문할 번호를 적거나 "질문 없음"을 눌러주세요.';
   busy = b.disabled = true; err.textContent = '';
-  const memo = $('#memo').value, batch = picked.slice(), target = lesson, noq = none, before = D.board.me.pts;
+  const memo = $('#memo').value, batch = picked.slice(), target = lesson, noq = none, before = C.board.me.pts, kc = cls;
   try {
     for (const [i, p] of batch.entries()) {
       b.textContent = `사진 올리는 중 ${i + 1}/${batch.length}`;
       p.id ||= await call('photo', { data: p.src.split(',')[1] });
     }
-    D = await call('submit', { lesson: target, questions, none: noq, memo, photos: batch.map(p => p.id) });
-    const up = D.board.me.pts - before;
-    picked = []; none = false; draft = { q: '', memo: '' }; student(); scrollTo(0, 0); toast('제출 완료!' + (up > 0 ? ` +${up}점, 지금 ${D.board.me.rank}등이에요` : ' 수고했어요'));
+    D = await call('submit', { cls: kc, lesson: target, questions, none: noq, memo, photos: batch.map(p => p.id) });
+    const now = D.classes.find(c => c.cls === kc).board.me, up = now.pts - before;
+    picked = []; none = false; draft = { q: '', memo: '' }; student(); scrollTo(0, 0); toast('제출 완료!' + (up > 0 ? ` +${up}점, 지금 ${now.rank}등이에요` : ' 수고했어요'));
   } catch (e) { err.textContent = msg(e) + ' 다시 눌러주세요.'; b.textContent = label; b.disabled = false; }
   busy = false;
 }
@@ -294,14 +298,14 @@ function callName(s) {
   return c >= 0 && c < 11172 ? n + (c % 28 ? '아' : '야') : n;
 }
 const nudge = s => D.template.split('{이름}').join(callName(s)).split('{링크}').join(D.appUrl || '').trim();
-const has = (type, s, l) => D.logs.find(x => x.type === type && x.code === s.code && x.lesson === l);
+const has = (type, s, l) => D.logs.find(x => x.type === type && x.code === s.code && x.cls === s.cls && x.lesson === l);
 function state(s, l) {
-  const subs = D.subs.filter(x => x.code === s.code && x.lesson === l);
+  const subs = D.subs.filter(x => x.code === s.code && x.cls === s.cls && x.lesson === l);
   if (subs.length) return { k: isLate(subs[0]) ? 'late' : 'ok', subs };
   if (has('제외', s, l)) return { k: 'skip', subs };
   return { k: D.today > due(l) ? 'miss' : 'wait', subs };
 }
-const roster = l => D.students.filter(s => s.days.includes(dow(l)));
+const roster = l => D.students.filter(s => s.days.includes(dow(l))).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) {
     const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select();
@@ -330,19 +334,23 @@ function teacher() {
   $('#pick').onchange = e => { lesson = e.target.value; teacher(); };
   $('#again').onclick = async e => { e.target.disabled = true; try { D = await call('load'); teacher(); toast('새로 불러왔습니다'); } catch (x) { e.target.disabled = false; toast(msg(x)); } };
 }
-const info = s => `<b>${esc(s.name)}</b> <small>${esc(s.school)} · ${esc(s.cls)}</small>`;
+const info = s => `<b>${esc(s.name)}</b> <small>${esc([s.school, s.cls].filter(Boolean).join(' · '))}</small>`;
+let pickCls = '';
 function now(list) {
+  const names = [...new Set(list.map(x => x.s.cls))];
+  if (names.length > 1 && !names.includes(pickCls)) pickCls = '';
+  if (names.length > 1 && pickCls) list = list.filter(x => x.s.cls === pickCls);
   const of = (...k) => list.filter(x => k.includes(x.k));
   const todo = of('miss', 'wait'), done = of('ok', 'late'), skip = of('skip');
-  let h = '';
+  let h = names.length > 1 ? `<div class="seg wrap" style="margin-top:16px">${['', ...names].map(c => `<button data-pick="${esc(c)}" aria-pressed="${c === pickCls}">${esc(c || '전체')}</button>`).join('')}</div>` : '';
   if (todo.length) h += `<h2>아직 안 온 학생 <small>${todo.length}명</small></h2>` + todo.map(({ s, k }) => {
-    const r = D.logs.filter(x => x.type === '독촉' && x.code === s.code && x.lesson === lesson).pop();
+    const r = D.logs.filter(x => x.type === '독촉' && x.code === s.code && x.cls === s.cls && x.lesson === lesson).pop();
     return `<div class="row"><div class="who">${info(s)}<br><small>${r ? esc(r.at.slice(5)) + ' 독촉 문구 복사함' : k === 'miss' ? '<span class="late">마감 지남</span>' : '마감 전'}</small></div>
-    <button data-skip="${esc(s.code)}">이번엔 제외</button><button class="${k === 'miss' && !r ? 'main' : ''}" data-nudge="${esc(s.code)}">독촉 문구 복사</button></div>`;
+    <button data-skip="${esc(s.id)}">이번엔 제외</button><button class="${k === 'miss' && !r ? 'main' : ''}" data-nudge="${esc(s.id)}">독촉 문구 복사</button></div>`;
   }).join('');
   if (done.length) h += `<h2>제출한 학생 <small>${done.length}명</small></h2>` + done.map(({ s, subs }) => subs.map((u, i) => `<div class="row"><div class="who">${info(s)}<br><small>${esc(u.at.slice(5))}${i ? ' 추가 제출' : ''}${isLate(u) ? ' · <span class="late">늦음</span>' : ''}</small></div>
     <button data-view="${esc(u.id)}">사진 ${u.photos.length}장</button>${chips(u)}${u.memo ? `<small style="flex-basis:100%">"${esc(u.memo)}"</small>` : ''}</div>`).join('')).join('');
-  if (skip.length) h += `<h2>이번엔 제외 <small>${skip.length}명</small></h2>` + skip.map(({ s }) => `<div class="row"><div class="who">${info(s)}</div><button data-back="${esc(s.code)}">되돌리기</button></div>`).join('');
+  if (skip.length) h += `<h2>이번엔 제외 <small>${skip.length}명</small></h2>` + skip.map(({ s }) => `<div class="row"><div class="who">${info(s)}</div><button data-back="${esc(s.id)}">되돌리기</button></div>`).join('');
   return h;
 }
 const chips = u => `<div class="chips">${u.questions.length ? u.questions.map(q => `<button class="chip ${u.solved.includes(q) ? 'done' : ''}" data-room="${esc(u.id + '|' + q)}">${esc(q)}</button>`).join('') : '<small>질문 없음</small>'}</div>`;
@@ -356,8 +364,8 @@ function ask(list) {
     <div class="chips">${ys.map(({ s, u }) => `<button class="chip ${u.solved.includes(q) ? 'done' : ''}" data-room="${esc(u.id + '|' + q)}">${esc(s.name)}</button>`).join('')}</div></div>`; }).join('')).join('');
 }
 function tops() {
-  const e = Object.entries(D.boards);
-  return e.map(([c, b]) => `<h2>${esc(c)} <small>${+b.month.slice(5)}월</small></h2>` + bars(b.list, o => `<div class="btns"><button data-plus="${esc(o.code)}" data-month="${b.month}">가산점 +${b.points.extra}</button>${o.extra ? `<button data-minus="${esc(o.code)}" data-month="${b.month}">가산 취소 (지금 +${o.extra})</button>` : ''}</div>`)).join('') + '<h2>점수 규칙</h2>' + rules(e[0][1].points) + '<p class="mute">점수와 이름 공개 범위는 구글 시트의 [설정]에서 바꿀 수 있습니다. 학생에게는 상위 3명, 바로 위 친구, 본인만 보입니다. 점수판이름을 "전체"로 바꾸면 모두 보입니다.</p>';
+  const e = Object.entries(D.boards); if (!e.length) return '';
+  return e.map(([c, b]) => `<h2>${esc(c)} <small>${+b.month.slice(5)}월</small></h2>` + bars(b.list, o => `<div class="btns"><button data-plus="${esc(o.code)}" data-month="${b.month}" data-c="${esc(c)}">가산점 +${b.points.extra}</button>${o.extra ? `<button data-minus="${esc(o.code)}" data-month="${b.month}" data-c="${esc(c)}">가산 취소 (지금 +${o.extra})</button>` : ''}</div>`)).join('') + '<h2>점수 규칙</h2>' + rules(e[0][1].points) + '<p class="mute">점수와 이름 공개 범위는 구글 시트의 [설정]에서 바꿀 수 있습니다. 학생에게는 상위 3명, 바로 위 친구, 본인만 보입니다. 점수판이름을 "전체"로 바꾸면 모두 보입니다.</p>';
 }
 function log() {
   const mark = { ok: ['○', 'o', '제출'], late: ['△', '', '늦음'], miss: ['✕', 'x', '안 냄'], skip: ['–', 'mute', '제외'], wait: ['·', 'mute', '마감 전'] };
@@ -370,41 +378,43 @@ function log() {
     }).join('')}</tbody></table></div>`;
   }).join('');
 }
-const link = () => '<p class="mute">학생 모두 같은 링크를 쓰고, 이름과 비밀번호로 본인을 확인합니다. 안내 문구에 다 들어 있으니 카톡에 붙여넣기만 하면 됩니다. 새 학생은 구글 시트의 [학생] 시트에 적으면 나타납니다.</p>' + by(D.students, s => s.cls).map(([c, ss]) => `<h2>${esc(c)} <small>${ss.length}명</small></h2>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.school)} · ${esc(s.days)}</small><br><small>비밀번호 ${esc(s.pin)}</small></div><button data-link="${esc(s.code)}">안내 문구 복사</button></div>`).join('')).join('');
-const invite = s => `${callName(s)}, 트루매쓰 숙제앱이야.\n${D.appUrl}\n이름: ${s.name}\n비밀번호: ${s.pin}\n처음 한 번만 로그인하면 다음부터는 바로 열려. 비밀번호는 친구한테 알려주지 마~`;
+const link = () => `<p class="mute">학생은 앱에서 휴대폰 번호 뒤 8자리만 누르면 들어옵니다. 아래 문구를 단톡방에 한 번만 보내시면 됩니다.</p><button class="main" id="inv" data-invite="1">단톡방 안내 문구 복사</button>` + by(D.students, s => s.cls).map(([c, ss]) => `<h2>${esc(c)} <small>${ss.length}명 · ${ss[0].days ? esc(ss[0].days) + '요일' : '<span class="late">수업 요일을 [반] 시트에 적어주세요</span>'}</small></h2>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small></div><small>${s.joined ? '로그인함' : '아직 로그인 안 함'}</small></div>`).join('')).join('');
+const invite = () => `트루매쓰 숙제앱이야.\n${D.appUrl}\n1. 링크를 열고 홈 화면에 추가해서 앱으로 설치해.\n2. 설치한 앱에서 010 뒤의 내 휴대폰 번호 8자리만 누르면 끝! 다음부터는 바로 열려.\n3. 숙제 사진이랑 질문할 문제 번호는 수업 ${D.lag}일 전까지 올려줘. 먼저 낼수록 점수판에서 유리해~`;
 
 /* ---------- 누르기 처리 ---------- */
 app.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !D) return; const d = b.dataset;
-  const stu = c => D.students.find(s => s.code === c);
+  const stu = c => D.students.find(s => s.code === c || s.id === c);
   if (d.lesson) { if (busy) return; lesson = d.lesson; student(); }
+  else if (d.cls) { if (busy) return; cls = d.cls; lesson = ''; student(); }
   else if (d.stab) { if (busy) return; stab = d.stab; student(); }
   else if (d.room) { if (!busy) openRoom([d.room]); }
   else if (d.rooms) openRoom(JSON.parse(d.rooms));
   else if (d.plus || d.minus) {
     b.disabled = true;
-    try { await call(d.plus ? 'log' : 'unlog', { type: '가산', code: d.plus || d.minus, lesson: d.month + '-01' }); D = await call('load'); } catch (x) { toast(msg(x)); }
+    try { await call(d.plus ? 'log' : 'unlog', { type: '가산', code: d.plus || d.minus, cls: d.c, lesson: d.month + '-01' }); D = await call('load'); } catch (x) { toast(msg(x)); }
     teacher();
   }
   else if (d.del) { if (!busy) { picked.splice(+d.del, 1); drawPics(); } }
   else if (d.view) { const u = D.subs.find(x => x.id === d.view); view((D.students ? stu(u.code)?.name + ' ' : '') + md(u.lesson), u.photos); }
+  else if ('pick' in d) { pickCls = d.pick; teacher(); }
   else if (d.go) { lesson = d.go; teacher(); }
   else if (d.tab) { tab = d.tab; teacher(); }
-  else if (d.link) { const s = stu(d.link); toast(!D.appUrl ? '시트 메뉴 [숙제앱 > 2. 링크 만들기]를 먼저 해주세요' : await copy(invite(s)) ? s.name + ' 안내 문구 복사 완료' : '복사가 막혔습니다. [학생] 시트를 봐주세요'); }
+  else if (d.invite) toast(!D.appUrl ? '시트 메뉴 [숙제앱 > 2. 링크 만들기]를 먼저 해주세요' : await copy(invite()) ? '안내 문구 복사 완료' : '복사가 막혔습니다. 다른 브라우저로 열어주세요');
   else if (d.nudge || d.skip) {
     const s = stu(d.nudge || d.skip), type = d.nudge ? '독촉' : '제외', l = lesson;
     if (d.nudge && !await copy(nudge(s))) return toast('복사가 막혔습니다. 다른 브라우저로 열어주세요');
     if (d.nudge) toast(s.name + ' 독촉 문구 복사 완료. 카톡에 붙여넣으세요');
     b.disabled = true;
-    try { const at = await call('log', { type, code: s.code, lesson: l }); D.logs.push({ at, type, code: s.code, lesson: l }); } catch (x) { toast(msg(x)); }
+    try { const at = await call('log', { type, code: s.code, cls: s.cls, lesson: l }); D.logs.push({ at, type, code: s.code, cls: s.cls, lesson: l }); } catch (x) { toast(msg(x)); }
     teacher();
   } else if (d.back) {
-    const l = lesson; b.disabled = true;
-    try { await call('unlog', { type: '제외', code: d.back, lesson: l }); D.logs = D.logs.filter(x => !(x.type === '제외' && x.code === d.back && x.lesson === l)); } catch (x) { toast(msg(x)); }
+    const l = lesson, s = stu(d.back); b.disabled = true;
+    try { await call('unlog', { type: '제외', code: s.code, cls: s.cls, lesson: l }); D.logs = D.logs.filter(x => !(x.type === '제외' && x.code === s.code && x.cls === s.cls && x.lesson === l)); } catch (x) { toast(msg(x)); }
     teacher();
   }
 });
-window.boot = async () => { try { lesson = null; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); D.role === 'teacher' ? teacher() : student(); } catch (e) { fail(e); } };
+window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); D.role === 'teacher' ? teacher() : student(); } catch (e) { fail(e); } };
 
 /* ---------- 앱: 링크 기억하기, 설치 ---------- */
 const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -419,12 +429,14 @@ function readLink(t) {
 }
 function askLogin() {
   D = null;
-  app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>로그인</h1><p>처음 한 번만 하면 다음부터는 바로 열려요.</p></div></header><main class="in"><form id="lf"><label for="ln">이름</label><input id="ln" type="text" autocomplete="name" placeholder="예: 홍길동"><label for="lp">비밀번호</label><input id="lp" type="text" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="선생님께 받은 숫자"><button class="main go" id="lb">들어가기</button><p class="err" id="le" role="alert"></p></form></main>';
+  app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>내 휴대폰 번호</h1><p>처음 한 번만 누르면 다음부터는 바로 열려요.</p></div></header><main class="in"><form id="lf"><label for="ln">010 뒤의 숫자 8개</label><div class="tel"><span>010 -</span><input id="ln" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="0000-0000"></div><button class="main go" id="lb">들어가기</button><p class="err" id="le" role="alert"></p></form></main>';
+  const i = $('#ln'), num = () => { const d = i.value.replace(/\D/g, ''); return (d.length > 8 && d.startsWith('010') ? d.slice(3) : d).slice(0, 8); };
+  i.oninput = () => { const d = num(); if (i.value.replace(/\D/g, '') === '010') return; i.value = d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : d; };
   $('#lf').onsubmit = async e => {
-    e.preventDefault(); const b = $('#lb'), name = $('#ln').value.trim(), pin = $('#lp').value.trim();
-    if (!name || !pin) return $('#le').textContent = '이름과 비밀번호를 모두 적어주세요.';
+    e.preventDefault(); const b = $('#lb'), phone = num();
+    if (phone.length !== 8) return $('#le').textContent = '숫자 8개를 모두 눌러주세요.';
     b.disabled = true; $('#le').textContent = '';
-    try { KEY = await call('login', { name, pin }); store.set('hw-s', KEY); window.boot(); } catch (x) { $('#le').textContent = msg(x); b.disabled = false; }
+    try { KEY = await call('login', { phone }); store.set('hw-s', KEY); window.boot(); } catch (x) { $('#le').textContent = msg(x); b.disabled = false; }
   };
 }
 window.askLogin = askLogin;
