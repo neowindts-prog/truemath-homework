@@ -84,6 +84,7 @@ function api(action, key, arg) {
   if (action === 'photo') return savePhoto_(me, arg);
   if (action === 'say') return say_(me, arg);
   if (me.teacher) {
+    if (action === 'clip') return clip_(arg);
     if (action === 'check') return check_(arg);
     if (action === 'notify') return notify_(arg);
     if (action === 'student') return saveStudent_(arg);
@@ -268,7 +269,8 @@ function logs_() {
 }
 function talks_(from, code) {
   return rows_('대화').filter(function (r) { return r['시각'] >= from && (!code || r['코드'] === code); }).map(function (r) {
-    return { at: r['시각'], room: r['방'], code: r['코드'], title: r['제목'], who: r['보낸이'], text: r['내용'], photos: r['사진'] ? r['사진'].split(',') : [] };
+    return { at: r['시각'], room: r['방'], code: r['코드'], title: r['제목'], who: r['보낸이'], text: r['내용'],
+      photos: r['사진'].split(',').filter(function (x) { return x && x.indexOf(':') < 0; }), clips: r['사진'].split(',').filter(function (x) { return x.indexOf(':') > 0; }) };
   });
 }
 function points_(set) {
@@ -379,6 +381,33 @@ function checkPhotos_(ids, owner) {
   });
 }
 
+/* 풀이 동영상: 휴대폰이 구글 드라이브로 직접 올릴 수 있는 일회용 주소를 만들어 준다. */
+function clip_(a) {
+  const size = Number(a.size), type = /^video\/[\w.+-]+$/.test(a.type) ? a.type : 'video/mp4', props = PropertiesService.getScriptProperties();
+  if (!(size > 0)) throw new Error('동영상을 읽을 수 없습니다. 다시 골라주세요.');
+  if (size > 500 * 1024 * 1024) throw new Error('동영상이 너무 커요(500MB까지). 짧게 나눠 찍거나 유튜브 링크로 보내주세요.');
+  const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: {
+      Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Origin: (String(props.getProperty('APP')).match(/^https:\/\/[^\/]+/) || [''])[0],
+      'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size)
+    },
+    payload: JSON.stringify({ name: '선생님풀이_' + now_().replace(':', '시') + '분', mimeType: type, description: '선생님', parents: [props.getProperty('FOLDER')] })
+  });
+  const h = r.getHeaders(), url = h.Location || h.location;
+  if (r.getResponseCode() !== 200 || !url) { console.error(r.getContentText()); throw new Error('동영상 올리기를 시작하지 못했습니다. 잠시 뒤 다시 해주세요.'); }
+  return { url: url };
+}
+/* 'v:드라이브파일' 또는 'y:유튜브영상'. 드라이브 영상은 링크를 아는 사람만 볼 수 있게 연다. */
+function checkClips_(clips) {
+  clips.forEach(function (c) {
+    if (/^y:[\w-]{11}$/.test(c)) return;
+    const f = /^v:[\w-]+$/.test(c) && DriveApp.getFileById(c.slice(2));
+    if (!f || f.getDescription() !== '선생님' || !/^video\//.test(f.getMimeType())) throw new Error('동영상을 확인할 수 없습니다.');
+    f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  });
+}
+
 function submit_(s, a) {
   const photos = (a.photos || []).slice(0, 15).map(String);
   if (!photos.length) throw new Error('숙제 사진을 올려주세요.');
@@ -426,9 +455,10 @@ function room_(id) {
   throw new Error('질문을 찾을 수 없습니다.');
 }
 function say_(me, a) {
-  const text = clean_(a.text, 1000), photos = (a.photos || []).slice(0, 6).map(String);
-  if (!text && !photos.length) throw new Error('내용을 쓰거나 사진을 올려주세요.');
+  const text = clean_(a.text, 1000), photos = (a.photos || []).slice(0, 6).map(String), clips = me.teacher ? (a.clips || []).slice(0, 3).map(String) : [];
+  if (!text && !photos.length && !clips.length) throw new Error('내용을 쓰거나 사진을 올려주세요.');
   checkPhotos_(photos, me.teacher ? '선생님' : me.student['코드']);
+  checkClips_(clips);
   let rooms;
   if (me.teacher) rooms = (a.rooms || []).slice(0, 60).map(room_);
   else if (a.room) rooms = [room_(a.room)];
@@ -441,12 +471,12 @@ function say_(me, a) {
   if (!me.teacher && rooms[0].code !== me.student['코드']) throw new Error('질문을 찾을 수 없습니다.');
   locked_(function () {
     rooms.forEach(function (r) {
-      add_('대화', [now_(), r.id, r.code, r.title, me.teacher ? '선생님' : '학생', text, photos.join(',')]);
+      add_('대화', [now_(), r.id, r.code, r.title, me.teacher ? '선생님' : '학생', text, photos.concat(clips).join(',')]);
       if (r.sub) mark_(r.sub, r.title, !!me.teacher);
     });
   });
   if (me.teacher) {
-    try { tell_(rooms.map(function (r) { return { code: r.code, text: '선생님 답변이 왔어요: ' + r.title }; })); } catch (x) { console.error(x); }
+    try { tell_(rooms.map(function (r) { return { code: r.code, text: '선생님 답변이 왔어요: ' + r.title + (clips.length ? ' (풀이 동영상)' : '') }; })); } catch (x) { console.error(x); }
   }
   return me.teacher ? loadTeacher_() : loadStudent_(me.student);
 }
