@@ -105,6 +105,10 @@ const due = l => add(l, -D.lag);
 const isLate = s => s.at.slice(0, 10) > due(s.lesson);
 const fail = e => { if (/^로그인이/.test(msg(e))) return askLogin(); app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>열 수 없습니다</h1><p>' + esc(msg(e)) + '</p></div></header><main class="in"><button class="main go" id="retry">다시 열기</button><button class="go" id="relink" style="margin-top:0">링크 다시 넣기</button></main>'; $('#retry').onclick = () => window.boot(); $('#relink').onclick = askLink; };
 
+/* 010 뒤 8자리 입력칸 */
+const eight = i => { const d = i.value.replace(/\D/g, ''); return (d.length > 8 && d.startsWith('010') ? d.slice(3) : d).slice(0, 8); };
+const dash = i => { i.oninput = () => { const d = eight(i); if (i.value.replace(/\D/g, '') === '010') return; i.value = d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : d; }; };
+
 /* ---------- 사진 보기 ---------- */
 const cache = {};
 async function view(title, ids) {
@@ -209,10 +213,16 @@ async function turnOn(after) {
   try { await syncPush(); toast('알림을 켰어요'); } catch (e) { toast('알림을 켜지 못했어요. 잠시 뒤 다시 해주세요'); }
   after();
 }
+/* 알림은 켜는 것이 기본이다. 허용할 때까지 앱을 열 때마다 이 화면이 먼저 나온다. */
+let passed = false;
 function askPush() {
-  app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>알림 켜기</h1><p>숙제 마감과 선생님 답변을 알려드려요.</p></div></header><main class="in"><button class="main go" id="pon">알림 켜기</button><p class="mute">다음 화면에서 "허용"을 눌러주세요.</p><button id="plater">나중에</button></main>';
-  const done = () => { store.set('hw-asked', '1'); student(); };
-  $('#pon').onclick = () => turnOn(done); $('#plater').onclick = done;
+  const no = Notification.permission === 'denied';
+  app.innerHTML = `<header><div class="in"><p>트루매쓰 숙제</p><h1>${no ? '알림이 막혀 있어요' : '알림을 켜야 시작돼요'}</h1><p>숙제 마감과 선생님 답변을 알려드려요.</p></div></header><main class="in">${no
+    ? `<ol class="steps">${(/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? ['아이폰 <b>설정</b>을 열고 <b>알림</b>을 눌러요', '<b>트루매쓰 숙제</b>를 찾아 눌러요', '<b>알림 허용</b>을 켜요', '이 앱으로 돌아와 아래 버튼을 눌러요'] : ['홈 화면의 <b>트루매쓰 숙제</b> 아이콘을 길게 눌러요', '<b>앱 정보</b>(ⓘ)를 누르고 <b>알림</b>을 눌러요', '<b>알림 허용</b>을 켜요', '이 앱으로 돌아와 아래 버튼을 눌러요']).map(x => '<li><span>' + x + '</span></li>').join('')}</ol><button class="main go" id="pon">켰어요</button><button id="pskip">이번만 그냥 들어가기</button>`
+    : '<button class="main go" id="pon">알림 켜고 시작하기</button><p class="mute">다음에 뜨는 창에서 "허용"을 눌러주세요.</p>'}</main>`;
+  const next = () => Notification.permission === 'granted' ? student() : askPush();
+  $('#pon').onclick = () => no && Notification.permission === 'denied' ? toast('아직 막혀 있어요. 설정에서 알림 허용을 켜주세요') : turnOn(next);
+  if ($('#pskip')) $('#pskip').onclick = () => { passed = true; student(); };
 }
 function cards() {
   const n = (D.notices || []).slice(-1)[0], off = canPush() && Notification.permission !== 'granted';
@@ -342,8 +352,8 @@ function state(s, l) {
   if (has('제외', s, l)) return { k: 'skip', subs };
   return { k: D.today > due(l) ? 'miss' : 'wait', subs };
 }
-const counts = (s, l) => due(l) >= s.since || D.subs.some(x => x.code === s.code && x.cls === s.cls && x.lesson === l);
-const roster = l => D.students.filter(s => s.days.includes(dow(l)) && counts(s, l)).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
+const counts = (s, l) => D.subs.some(x => x.code === s.code && x.cls === s.cls && x.lesson === l) || (s.days.includes(dow(l)) && due(l) >= s.since && due(l) >= ((s.fresh || {})[dow(l)] || ''));
+const roster = l => D.students.filter(s => counts(s, l)).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) {
     const a = document.createElement('textarea'); a.value = t; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select();
@@ -409,16 +419,55 @@ function tops() {
 function log() {
   const mark = { ok: ['○', 'o', '제출'], late: ['△', '', '늦음'], miss: ['✕', 'x', '안 냄'], skip: ['–', 'mute', '제외'], wait: ['·', 'mute', '마감 전'] };
   return '<p class="mute">○ 제출, △ 늦음, ✕ 안 냄, – 제외, · 마감 전 (최근 8회 수업)</p>' + by(D.students, s => s.cls).map(([c, ss]) => {
-    const ds = []; for (let i = -56; i <= 7; i++) { const d = add(D.today, i); if (ss.some(s => s.days.includes(dow(d)))) ds.push(d); }
+    const ds = []; for (let i = -56; i <= 7; i++) { const d = add(D.today, i); if (ss.some(s => counts(s, d))) ds.push(d); }
     const show = ds.slice(-8);
     return `<h2>${esc(c)}</h2><div class="scroll"><table><thead><tr><th class="name">이름</th><th>안 낸 횟수</th>${show.map(d => `<th>${short(d)}</th>`).join('')}</tr></thead><tbody>${ss.map(s => {
-      const st = show.map(d => !s.days.includes(dow(d)) || !counts(s, d) ? null : state(s, d).k), m = st.filter(k => k === 'miss').length;
+      const st = show.map(d => !counts(s, d) ? null : state(s, d).k), m = st.filter(k => k === 'miss').length;
       return `<tr><td class="name">${esc(s.name)}</td><td class="${m ? 'x' : ''}">${m}</td>${st.map(k => k ? `<td class="${mark[k][1]}" title="${mark[k][2]}">${mark[k][0]}</td>` : '<td></td>').join('')}</tr>`;
     }).join('')}</tbody></table></div>`;
   }).join('');
 }
-const link = () => `<p class="mute">학생은 앱에서 휴대폰 번호 뒤 8자리만 누르면 들어옵니다. 아래 문구를 단톡방에 한 번만 보내시면 됩니다.</p><button class="main" id="inv" data-invite="1">단톡방 안내 문구 복사</button>` + by(D.students, s => s.cls).map(([c, ss]) => `<h2>${esc(c)} <small>${ss.length}명 · ${ss[0].days ? esc(ss[0].days) + '요일' : '<span class="late">수업 요일을 [반] 시트에 적어주세요</span>'}</small></h2>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small></div><small>${s.push ? '알림 켬' : s.joined ? '로그인함, 알림 꺼짐' : '아직 로그인 안 함'}</small></div>`).join('')).join('');
-const invite = () => `트루매쓰 숙제앱이야.\n${D.appUrl}\n1. 링크를 열고 화면에 나오는 대로 앱을 설치해.\n2. 홈 화면의 숙제앱을 열고 010 뒤의 내 휴대폰 번호 8자리만 누르면 끝! 다음부터는 바로 열려.\n3. 알림 켜기를 꼭 눌러줘.\n4. 숙제 사진이랑 질문할 문제 번호는 수업 ${D.lag}일 전까지 올려줘. 먼저 낼수록 과제 스코어에서 유리해~`;
+const link = () => `<div class="seg wrap" style="margin-top:16px"><button class="main" data-form="student">학생 추가</button><button class="main" data-form="class">반 만들기</button><button data-invite="1" id="inv">단톡방 안내 문구 복사</button></div>` + (D.classes || []).map(({ cls: c, days }) => { const ss = D.students.filter(s => s.cls === c);
+  return `<h2>${esc(c)} <small>${ss.length}명 · ${days ? esc(days) + '요일' : '<span class="late">요일 없음</span>'}</small></h2><button data-form="class" data-c="${esc(c)}">요일 바꾸기</button> <button data-form="student" data-c="${esc(c)}">이 반에 학생 추가</button>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small><br><small>${s.push ? '알림 켬' : s.joined ? '로그인함, 알림 꺼짐' : '아직 로그인 안 함'}</small></div><button data-form="student" data-id="${esc(s.code)}">수정</button></div>`).join(''); }).join('');
+const seg = (name, list, on) => `<div class="seg wrap" id="${name}">${list.map(x => `<button type="button" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`;
+const chosen = id => [...document.querySelectorAll('#' + id + ' [aria-pressed=true]')].map(b => b.dataset.v);
+function sheetForm(title, html, label, save) {
+  $('#rname').textContent = title;
+  $('#rbody').innerHTML = `<form id="sf">${html}<button class="main go" id="sfgo">${label}</button><p class="err" id="sferr" role="alert"></p></form>`;
+  $('#sf').onclick = e => { const b = e.target.closest('[data-v]'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); };
+  $('#sf').onsubmit = async e => {
+    e.preventDefault(); const b = $('#sfgo'); b.disabled = true; b.textContent = '저장하는 중'; $('#sferr').textContent = '';
+    try { const done = await save(); $('#room').close(); toast(done); } catch (x) { $('#sferr').textContent = msg(x); b.disabled = false; b.textContent = label; }
+  };
+  if (!$('#room').open) $('#room').showModal();
+}
+function classForm(c) {
+  const old = D.classes.find(x => x.cls === c);
+  sheetForm(old ? c + ' 요일 바꾸기' : '반 만들기', (old ? '' : '<label for="cn" style="margin-top:0">반 이름</label><input id="cn" type="text" maxlength="40" autocomplete="off" placeholder="예: 공통수학1 심화">') + '<p class="lab">수업 요일</p>' + seg('cd', [...'월화수목금토일'], old ? [...old.days] : []), old ? '저장' : '반 만들기', async () => {
+    const name = old ? c : $('#cn').value.trim();
+    D = await call('class', { name, days: chosen('cd').join(''), edit: !!old });
+    return name + (old ? ' 요일을 바꿨습니다' : ' 반을 만들었습니다');
+  });
+}
+function studentForm(code, c) {
+  const mine = D.students.filter(s => s.code === code), s = mine[0];
+  if (!D.classes.length) return toast('반을 먼저 만들어 주세요');
+  sheetForm(s ? s.name + ' 수정' : '학생 추가', `<label for="sn" style="margin-top:0">학생 이름</label><input id="sn" type="text" maxlength="20" autocomplete="off" value="${esc(s?.name)}"><label for="sp">학생 휴대폰 번호</label><div class="tel"><span>010 -</span><input id="sp" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="0000-0000" value="${esc((s?.phone || '').replace(/\D/g, '').slice(-8).replace(/^(\d{4})(?=\d)/, '$1-'))}"></div><p class="lab">수강반 <small class="mute">(여러 개 고를 수 있습니다)</small></p>${seg('sc', D.classes.map(x => x.cls), s ? mine.map(x => x.cls) : c ? [c] : [])}`, s ? '저장' : '학생 추가', async () => {
+    const name = $('#sn').value.trim();
+    D = await call('student', { code: code || '', name, phone: eight($('#sp')), classes: chosen('sc') });
+    return name + (s ? ' 학생을 수정했습니다' : ' 학생을 추가했습니다');
+  });
+  dash($('#sp'));
+  if (s) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = '그만둔 학생으로 처리'; b.style.marginTop = '12px';
+    b.onclick = async () => {
+      if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = '한 번 더 누르면 명단에서 빠지고 로그인도 막힙니다'; return; }
+      b.disabled = true; try { D = await call('leave', { code }); $('#room').close(); toast(s.name + ' 학생을 명단에서 뺐습니다. 기록은 시트에 남아 있습니다'); } catch (x) { b.disabled = false; $('#sferr').textContent = msg(x); }
+    };
+    $('#rbody').append(b);
+  }
+}
+const invite = () => `트루매쓰 숙제앱이야.\n${D.appUrl}\n1. 링크를 열고 화면에 나오는 대로 앱을 설치해.\n2. 홈 화면의 숙제앱을 열고 010 뒤의 내 휴대폰 번호 8자리만 누르면 끝! 다음부터는 바로 열려.\n3. 알림을 묻는 창이 뜨면 꼭 "허용"을 눌러줘.\n4. 숙제 사진이랑 질문할 문제 번호는 수업 ${D.lag}일 전까지 올려줘. 먼저 낼수록 과제 스코어에서 유리해~`;
 
 /* ---------- 누르기 처리 ---------- */
 app.addEventListener('click', async e => {
@@ -463,6 +512,7 @@ app.addEventListener('click', async e => {
   else if ('pick' in d) { pickCls = d.pick; teacher(); }
   else if (d.go) { lesson = d.go; teacher(); }
   else if (d.tab) { tab = d.tab; teacher(); }
+  else if (d.form) d.form === 'class' ? classForm(d.c) : studentForm(d.id, d.c);
   else if (d.invite) toast(!D.appUrl ? '시트 메뉴 [숙제앱 > 2. 링크 만들기]를 먼저 해주세요' : await copy(invite()) ? '안내 문구 복사 완료' : '복사가 막혔습니다. 다른 브라우저로 열어주세요');
   else if (d.skip) {
     const s = stu(d.skip), type = '제외', l = lesson;
@@ -475,7 +525,7 @@ app.addEventListener('click', async e => {
     teacher();
   }
 });
-window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); if (D.role === 'teacher') return teacher(); shareKey(); if (canPush() && Notification.permission === 'default' && !store.get('hw-asked')) return askPush(); student(); if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); } catch (e) { fail(e); } };
+window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); if (D.role === 'teacher') return teacher(); shareKey(); if (canPush() && Notification.permission !== 'granted' && !passed) return askPush(); student(); if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); } catch (e) { fail(e); } };
 
 /* ---------- 앱: 링크 기억하기, 설치 ---------- */
 const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -490,13 +540,14 @@ function readLink(t) {
 }
 function askLogin() {
   D = null;
-  app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>내 휴대폰 번호</h1><p>처음 한 번만 누르면 다음부터는 바로 열려요.</p></div></header><main class="in"><form id="lf"><label for="ln">010 뒤의 숫자 8개</label><div class="tel"><span>010 -</span><input id="ln" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="0000-0000"></div><button class="main go" id="lb">들어가기</button><p class="err" id="le" role="alert"></p></form></main>';
-  const i = $('#ln'), num = () => { const d = i.value.replace(/\D/g, ''); return (d.length > 8 && d.startsWith('010') ? d.slice(3) : d).slice(0, 8); };
-  i.oninput = () => { const d = num(); if (i.value.replace(/\D/g, '') === '010') return; i.value = d.length > 4 ? d.slice(0, 4) + '-' + d.slice(4) : d; };
+  app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>내 휴대폰 번호</h1><p>처음 한 번만 누르면 다음부터는 바로 열려요.</p></div></header><main class="in"><form id="lf"><label for="ln">010 뒤의 숫자 8개</label><div class="tel"><span>010 -</span><input id="ln" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="0000-0000"></div><button class="main go" id="lb">들어가기</button><p class="mute">알림을 묻는 창이 뜨면 "허용"을 눌러주세요.</p><p class="err" id="le" role="alert"></p></form></main>';
+  const i = $('#ln'), num = () => eight(i); dash(i);
   $('#lf').onsubmit = async e => {
     e.preventDefault(); const b = $('#lb'), phone = num();
     if (phone.length !== 8) return $('#le').textContent = '숫자 8개를 모두 눌러주세요.';
     b.disabled = true; $('#le').textContent = '';
+    /* 버튼을 누른 순간에 물어봐야 휴대폰이 허용 창을 띄워 준다 */
+    if (!window.DEMO && 'Notification' in window && 'PushManager' in window && Notification.permission === 'default') try { await Notification.requestPermission(); } catch (x) {}
     try { KEY = await call('login', { phone }); store.set('hw-s', KEY); window.boot(); } catch (x) { $('#le').textContent = msg(x); b.disabled = false; }
   };
 }

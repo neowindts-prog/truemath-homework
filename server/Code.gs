@@ -86,6 +86,9 @@ function api(action, key, arg) {
   if (me.teacher) {
     if (action === 'check') return check_(arg);
     if (action === 'notify') return notify_(arg);
+    if (action === 'student') return saveStudent_(arg);
+    if (action === 'leave') return leave_(arg);
+    if (action === 'class') return saveClass_(arg);
     if (action === 'solve') return solve_(arg);
     if (action === 'log') return log_(arg);
     if (action === 'unlog') return unlog_(arg);
@@ -202,11 +205,16 @@ function students_(fill) {
 function phone_(v) { const d = String(v || '').replace(/\D/g, ''); return d.length >= 8 ? d.slice(-8) : ''; }
 /* 학생 한 명이 여러 반을 들으면 반마다 한 줄로 펼친다 */
 function enroll_(list) {
-  const days = {}, out = [];
+  const days = {}, out = [], began = {}, added = {};
+  /* 앱에서 반을 추가하면 '수강' 기록을 남긴다. 그 날짜 전에 마감된 수업은 안 낸 것으로 세지 않는다. */
+  rows_('기록').forEach(function (r) { if (r['종류'] === '수강') began[r['코드'] + '@' + r['반']] = r['수업일'];
+    /* 새로 생긴 요일은 바꾼 날부터만 센다 */
+    if (r['종류'] === '요일') r['코드'].split('').forEach(function (d) { (added[r['반']] = added[r['반']] || {})[d] = r['수업일']; });
+  });
   rows_('반').forEach(function (r) { days[r['반']] = r['수업요일']; });
   list.forEach(function (s) {
     s['반'].split(',').map(function (x) { return x.trim(); }).filter(String).forEach(function (c) {
-      out.push({ s: s, code: s['코드'], name: s['이름'], cls: c, days: days[c] || '', since: s['등록일'] });
+      out.push({ s: s, code: s['코드'], name: s['이름'], cls: c, days: days[c] || '', fresh: added[c] || {}, since: [s['등록일'], began[s['코드'] + '@' + c] || ''].sort()[1] });
     });
   });
   return out;
@@ -277,10 +285,10 @@ function board_(mates, subs, logs, set) {
     const o = { code: s.code, name: s.name, pts: 0, streak: 0, ontime: 0, extra: 0 };
     const start = [s.since || today, addDays_(today, -63)].sort()[1];
     for (let d = start; d <= addDays_(today, 14); d = addDays_(d, 1)) {
-      if (s.days.indexOf(dow_(d)) < 0) continue;
       const mine = subs.filter(function (x) { return x.code === o.code && x.cls === s.cls && x.lesson === d; });
       const due = addDays_(d, -lag), first = mine.length ? mine[0].at.slice(0, 10) : '';
       let got = 0;
+      if (!mine.length && (s.days.indexOf(dow_(d)) < 0 || due < (s.fresh[dow_(d)] || ''))) continue;
       if (!mine.length) {
         const skip = logs.some(function (x) { return x.type === '제외' && x.code === o.code && x.cls === s.cls && x.lesson === d; });
         if (!skip && today > due) o.streak = 0;
@@ -342,12 +350,13 @@ function loadTeacher_() {
     students: list.map(function (r) {
       return {
         id: r.code + '@' + r.cls, code: r.code, name: r.name, school: r.s['학교'], cls: r.cls,
-        days: r.days, call: r.s['부를이름'], since: r.since, phone: r.s['전화번호'],
+        days: r.days, fresh: r.fresh, call: r.s['부를이름'], since: r.since, phone: r.s['전화번호'],
         push: subs.some(function (x) { return x['코드'] === r.code; }),
         joined: logs.some(function (x) { return x.type === '로그인' && x.code === r.code; })
       };
     }),
     boards: boards, talks: talks_(from),
+    classes: rows_('반').filter(function (r) { return r['반']; }).map(function (r) { return { cls: r['반'], days: r['수업요일'] }; }),
     subs: all.filter(function (r) { return r.lesson >= from; }),
     logs: logs.filter(function (r) { return r.lesson >= from; })
   };
@@ -449,6 +458,66 @@ function check_(a) {
   });
   return loadTeacher_();
 }
+/* ---------- 선생님 화면에서 학생과 반 관리 ---------- */
+function saveStudent_(a) {
+  const name = clean_(a.name, 20), num = phone_(a.phone);
+  if (!name) throw new Error('학생 이름을 적어주세요.');
+  if (String(a.phone || '').replace(/\D/g, '').length !== 8) throw new Error('010 뒤의 숫자 8개를 모두 적어주세요.');
+  const known = rows_('반').map(function (r) { return r['반']; });
+  const classes = (a.classes || []).map(String).filter(function (c, i, all) { return known.indexOf(c) >= 0 && all.indexOf(c) === i; });
+  if (!classes.length) throw new Error('수강반을 하나 이상 골라주세요.');
+  const phone = '010-' + num.slice(0, 4) + '-' + num.slice(4), from = addDays_(today_(), 1);
+  locked_(function () {
+    const all = rows_('학생').filter(function (r) { return r['이름']; });
+    const same = all.filter(function (r) { return phone_(r['전화번호']) === num && r['코드'] !== a.code; });
+    let me = a.code ? all.filter(function (r) { return r['코드'] === a.code; })[0] : null;
+    if (a.code && !me) throw new Error('학생을 찾을 수 없습니다. 새로고침해 주세요.');
+    if (same.some(function (r) { return r['사용'] !== '쉼'; })) throw new Error('이미 등록된 번호입니다: ' + same[0]['이름']);
+    /* 그만뒀던 학생이 같은 이름과 번호로 다시 오면 예전 기록을 이어 쓴다 */
+    if (!me) me = same.filter(function (r) { return r['이름'] === name && r['코드']; })[0] || null;
+    const back = me && me['사용'] === '쉼';
+    const had = me && !back ? me['반'].split(',').map(function (x) { return x.trim(); }) : [];
+    let code;
+    if (me) {
+      code = me['코드'];
+      put_('학생', me._row, '이름', name); put_('학생', me._row, '전화번호', phone);
+      put_('학생', me._row, '반', classes.join(', ')); put_('학생', me._row, '사용', '');
+    } else {
+      code = token_();
+      add_('학생', [name, phone, classes.join(', '), '', '', '', from, code]);
+    }
+    classes.forEach(function (c) { if (had.indexOf(c) < 0) add_('기록', [now_(), '수강', code, from, '', c]); });
+  });
+  return loadTeacher_();
+}
+function leave_(a) {
+  locked_(function () {
+    const r = rows_('학생').filter(function (x) { return x['코드'] && x['코드'] === a.code; })[0];
+    if (!r) throw new Error('학생을 찾을 수 없습니다. 새로고침해 주세요.');
+    put_('학생', r._row, '사용', '쉼');
+  });
+  return loadTeacher_();
+}
+function saveClass_(a) {
+  const name = clean_(a.name, 40).replace(/[,@\n]/g, ' ').replace(/\s+/g, ' ').trim();
+  const days = '월화수목금토일'.split('').filter(function (d) { return String(a.days || '').indexOf(d) >= 0; }).join(',');
+  if (!name) throw new Error('반 이름을 적어주세요.');
+  if (!days) throw new Error('수업 요일을 하나 이상 골라주세요.');
+  locked_(function () {
+    const r = rows_('반').filter(function (x) { return x['반'] === name; })[0];
+    if (a.edit) {
+      if (!r) throw new Error('반을 찾을 수 없습니다. 새로고침해 주세요.');
+      const plus = days.split(',').filter(function (d) { return r['수업요일'].indexOf(d) < 0; }).join('');
+      put_('반', r._row, '수업요일', days);
+      if (plus) add_('기록', [now_(), '요일', plus, addDays_(today_(), 1), '', name]);
+    } else {
+      if (r) throw new Error('같은 이름의 반이 이미 있습니다.');
+      add_('반', [name, days]);
+    }
+  });
+  return loadTeacher_();
+}
+
 function log_(a) {
   if (['독촉', '제외', '가산'].indexOf(a.type) < 0) throw new Error('잘못된 기록입니다.');
   const at = now_(), pts = a.type === '가산' ? String(points_(settings_()).extra) : '';
