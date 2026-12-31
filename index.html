@@ -30,8 +30,8 @@ header p{margin:0}
 .nav button,.nav select{background:transparent;border:1px solid #ffffff80;color:#fff;border-radius:8px;min-height:44px;padding:6px 12px}
 .nav button{flex:none}.nav select{flex:0 1 260px;font-weight:600}.nav option{color:#141a33;background:#fff}
 .nav :focus-visible,header :focus-visible{outline-color:#fff}
-.tabs{display:flex;border-bottom:1px solid var(--line);gap:4px;overflow-x:auto}
-.tabs button{border:0;border-radius:0;background:none;flex:1 0 auto;padding:12px 6px;color:var(--mute);border-bottom:3px solid transparent}
+.tabs{display:flex;border-bottom:1px solid var(--line);gap:0;overflow-x:auto}
+.tabs button{border:0;border-radius:0;background:none;flex:1 0 auto;padding:12px 4px;color:var(--mute);border-bottom:3px solid transparent}
 .tabs [aria-selected=true]{color:var(--ink);font-weight:700;border-color:var(--blue)}
 h2{font-size:20px;margin:28px 0 6px}h2 small{font-weight:400;color:var(--mute);font-size:15px}
 .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
@@ -69,6 +69,9 @@ dialog button{background:none;color:#fff;border-color:#fff8}dialog img{display:b
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.comp .two .add{margin:0}.two .rec{min-height:52px;border:2px solid var(--blue);color:var(--blue);font-weight:700}
 .cam{width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff}.cam[open]{display:flex;flex-direction:column}.cam video{flex:1;min-height:0;width:100%;object-fit:contain}.cam .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px calc(14px + env(safe-area-inset-bottom))}.cam .bar b{font-size:22px}.cam.on .bar b{color:#ff6b7f}
 .msg p a{color:inherit;word-break:break-all}.comp .pics img{height:100%;margin:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;margin-top:8px}.card{border:1px solid var(--line);border-radius:12px;overflow:hidden}.card .top{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;border-radius:0;padding:12px 14px 8px;text-align:left}.card .top b{font-size:17px}.card .top small{display:block;color:var(--mute);font-size:14px}.card strong{font-size:28px;line-height:1;flex:none}.card strong i{font-style:normal;font-size:17px;color:var(--mute);font-weight:400}
+.prog i{display:block;height:100%;background:var(--field)}.prog{height:6px;background:var(--soft);margin:0 14px;border-radius:3px;overflow:hidden}.names{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 14px}
+.st{border-radius:8px;padding:4px 10px;border:1px solid var(--line);color:var(--mute);background:var(--bg);font-weight:400}.st.ok{background:var(--field);border-color:var(--field);color:#fff;font-weight:600}.st.late{background:var(--hi);border-color:var(--hi);color:var(--ink);font-weight:600}.st.miss{border:2px solid var(--red);color:var(--red);font-weight:700}.legend{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 0}.legend .st{padding:1px 8px;font-size:13px}
 .badge{display:inline-block;background:var(--red);color:var(--bg);border-radius:10px;padding:0 7px;font-size:13px;font-weight:700;margin-left:4px}
 .new{color:var(--red);font-weight:700}
 .rank{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:24px 0 4px}.rank strong{font-size:64px;line-height:1;color:var(--blue)}.rank span{font-size:20px;font-weight:600}
@@ -88,6 +91,7 @@ main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
 const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 async function call(action, arg) {
+  if (action === 'load') arg = { app: inApp };
   const body = { action, key: KEY, arg: arg || {} };
   if (window.DEMO) return window.DEMO(body);
   let r;
@@ -104,7 +108,7 @@ const add = (d, n) => { const p = d.split('-').map(Number); return new Date(Date
 const dow = d => '일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()];
 const md = d => { const p = d.split('-').map(Number); return p[1] + '월 ' + p[2] + '일(' + dow(d) + ')'; };
 const short = d => d.split('-').slice(1).map(Number).join('/');
-let D, tab = 'now', stab = 'hw', cls = '', C, lesson, picked = [], none = false, busy = false, tt, draft = { q: '', memo: '' }, loadedAt = 0;
+let D, tab = 'home', stab = 'hw', cls = '', C, lesson, picked = [], none = false, busy = false, tt, draft = { q: '', memo: '' }, loadedAt = 0;
 const toast = t => { $('#toast').textContent = t; clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 2600); };
 const due = l => add(l, -D.lag);
 const isLate = s => s.at.slice(0, 10) > due(s.lesson);
@@ -489,7 +493,7 @@ async function copy(t) {
   }
 }
 function lessonDates() {
-  const out = []; for (let i = -35; i <= 8; i++) { const d = add(D.today, i); if (roster(d).length) out.push(d); } return out;
+  const out = []; for (let i = -35; i <= 13; i++) { const d = add(D.today, i); if (roster(d).length) out.push(d); } return out;
 }
 const by = (list, f) => { const m = new Map(); for (const x of list) { const k = f(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return [...m]; };
 function teacher() {
@@ -498,17 +502,44 @@ function teacher() {
   if (!dates.includes(lesson)) lesson = dates.find(d => d >= D.today) || dates[dates.length - 1];
   const list = roster(lesson).map(s => ({ s, ...state(s, lesson) })), n = k => list.filter(x => x.k === k).length;
   const i = dates.indexOf(lesson), miss = n('miss'), wait = n('wait'), got = n('ok') + n('late');
-  const head = miss ? `안 낸 학생 ${miss}명` : wait ? `기다리는 중 ${wait}명` : '전원 확인 완료';
+  const board = tab === 'home' || tab === 'app', cs = cards_(), all = cs.flatMap(c => c.list), k = x => new Set(all.filter(y => y.k === x).map(y => y.s.code)).size, off = people().filter(s => !s.app).length;
+  const head = tab === 'app' ? (off ? `앱 안 깐 학생 ${off}명` : '모두 설치했어요') : tab === 'home' ? (k('miss') ? `안 낸 학생 ${k('miss')}명` : `${all.length}개 중 ${all.filter(y => y.subs.length).length}개 제출`) : miss ? `안 낸 학생 ${miss}명` : wait ? `기다리는 중 ${wait}명` : '전원 확인 완료';
   const open = rooms().filter(needs).length;
   const old = app.querySelector('.tabs')?.scrollLeft || 0;
-  app.innerHTML = `<header><div class="in"><div class="nav"><button data-go="${dates[i - 1] || ''}" ${i ? '' : 'disabled'} aria-label="이전 수업">‹</button>
+  app.innerHTML = `<header><div class="in"><div class="nav">${board ? `<b style="flex:1">${md(D.today)} · ${tab === 'app' ? '앱 설치 현황' : '전체 반 숙제 현황'}</b>` : `<button data-go="${dates[i - 1] || ''}" ${i ? '' : 'disabled'} aria-label="이전 수업">‹</button>
   <select id="pick" aria-label="수업일">${dates.map(d => `<option value="${d}" ${d === lesson ? 'selected' : ''}>${md(d)} 수업${d === D.today ? ' · 오늘' : ''}</option>`).join('')}</select>
-  <button data-go="${dates[i + 1] || ''}" ${dates[i + 1] ? '' : 'disabled'} aria-label="다음 수업">›</button><button id="again" style="white-space:nowrap;padding:6px 8px">새로고침</button></div>
-  <h1>${head}</h1><p>${list.length}명 중 ${got}명 제출 · 마감 ${md(due(lesson))}</p></div></header>
-  <main class="in"><div class="tabs" role="tablist">${[['now', '제출'], ['ask', '질문' + (open ? `<span class="badge">${open}</span>` : '')], ['top', '스코어'], ['log', '기록'], ['link', '학생']].map(t => `<button role="tab" data-tab="${t[0]}" aria-selected="${tab === t[0]}">${t[1]}</button>`).join('')}</div>${{ now, ask, top: tops, log, link }[tab](list)}</main>`;
+  <button data-go="${dates[i + 1] || ''}" ${dates[i + 1] ? '' : 'disabled'} aria-label="다음 수업">›</button>`}<button id="again" style="white-space:nowrap;padding:6px 8px">새로고침</button></div>
+  <h1>${head}</h1><p>${tab === 'app' ? `${people().length}명 중 ${people().length - off}명 설치` : tab === 'home' ? `${cs.length}개 반 · 반마다 다가오는 수업 기준` : `${list.length}명 중 ${got}명 제출 · 마감 ${md(due(lesson))}`}</p></div></header>
+  <main class="in"><div class="tabs" role="tablist">${[['home', '현황'], ['now', '제출'], ['ask', '질문' + (open ? `<span class="badge">${open}</span>` : '')], ['top', '스코어'], ['log', '기록'], ['app', '설치' + (off ? `<span class="badge">${off}</span>` : '')], ['link', '학생']].map(t => `<button role="tab" data-tab="${t[0]}" aria-selected="${tab === t[0]}">${t[1]}</button>`).join('')}</div>${{ home, app: apps, now, ask, top: tops, log, link }[tab](list)}</main>`;
   app.querySelector('.tabs').scrollLeft = old;
-  $('#pick').onchange = e => { lesson = e.target.value; teacher(); };
+  if ($('#pick')) $('#pick').onchange = e => { lesson = e.target.value; teacher(); };
   $('#again').onclick = async e => { e.target.disabled = true; try { D = await call('load'); teacher(); toast('새로 불러왔습니다'); } catch (x) { e.target.disabled = false; toast(msg(x)); } };
+}
+/* ---------- 현황: 전체 반을 한 화면에 ---------- */
+const people = () => [...new Map(D.students.map(s => [s.code, s])).values()];
+function cards_() {
+  return [...new Set(D.students.map(s => s.cls))].map(c => {
+    const ss = D.students.filter(s => s.cls === c);
+    for (let i = 0; i <= 13; i++) { const l = add(D.today, i), on = ss.filter(s => counts(s, l)); if (on.length) return { c, l, list: on.map(s => ({ s, ...state(s, l) })) }; }
+  }).filter(Boolean).sort((a, b) => a.l < b.l ? -1 : a.l > b.l ? 1 : 0);
+}
+const left = l => { const n = Math.round((Date.parse(due(l)) - Date.parse(D.today)) / 864e5); return n < 0 ? '<b class="late">마감 지남</b>' : n ? `마감 ${n}일 전` : '<b class="late">오늘 밤 마감</b>'; };
+const SIGN = { ok: ['✓', '제출'], late: ['△', '늦게 제출'], miss: ['✕', '안 냄'], wait: ['', '아직'], skip: ['–', '제외'] };
+function home() {
+  const open = rooms().filter(needs).length, off = people().filter(s => !s.app).length, cs = cards_();
+  return `<div class="seg" style="margin-top:16px"><button data-tab="ask">답할 질문 <b class="${open ? 'late' : ''}">${open}개</b></button><button data-tab="app">앱 안 깐 학생 <b class="${off ? 'late' : ''}">${off}명</b></button></div>
+  <p class="mute legend"><span class="st ok">✓ 제출</span><span class="st late">△ 늦음</span><span class="st miss">✕ 안 냄</span><span class="st wait">아직</span></p>
+  <div class="grid">${cs.map(({ c, l, list }) => { const got = list.filter(x => x.subs.length).length, all = list.filter(x => x.k !== 'skip').length, q = list.flatMap(x => x.subs).reduce((n, u) => n + u.questions.filter(z => !u.solved.includes(z)).length, 0);
+    return `<section class="card"><button class="top" data-open="${esc(c)}" data-l="${l}"><span><b>${esc(c)}</b><small>${md(l)} 수업 · ${left(l)}${q ? ` · 질문 ${q}개` : ''}</small></span><strong>${got}<i>/${all}</i></strong></button><div class="prog"><i style="width:${all ? got / all * 100 : 0}%"></i></div>
+    <div class="names">${list.map(({ s, k, subs }) => `<button class="st ${k}" ${subs.length ? `data-view="${esc(subs[subs.length - 1].id)}"` : `data-open="${esc(c)}" data-l="${l}"`} aria-label="${esc(s.name)} ${SIGN[k][1]}">${SIGN[k][0] ? SIGN[k][0] + ' ' : ''}${esc(s.name)}</button>`).join('')}</div></section>`; }).join('')}</div>`;
+}
+/* ---------- 앱 설치: 설치한 앱으로 처음 로그인하면 저절로 명단에서 빠진다 ---------- */
+function apps() {
+  const ps = people(), off = ps.filter(s => !s.app), on = ps.filter(s => s.app).sort((a, b) => a.app < b.app ? 1 : -1), cl = s => D.students.filter(x => x.code === s.code).map(x => x.cls).join(', ');
+  let h = off.length ? `<h2>아직 안 깐 학생 <small>${off.length}명</small></h2><p class="mute">학생이 설치한 앱으로 처음 로그인하면 여기서 저절로 빠지고 아래 "설치한 학생"으로 옮겨갑니다.</p><div class="seg wrap"><button class="main" data-invite="1">설치 안내 문구 복사</button><button data-names="1">안 깐 학생 이름 복사</button></div>`
+    + by(off, s => s.cls).map(([c, ss]) => `<h2>${esc(c)} <small>${ss.length}명</small></h2>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small>${s.joined ? '<br><small>앱이 아닌 브라우저로만 들어왔어요</small>' : ''}</div></div>`).join('')).join('') : '<p class="empty">모든 학생이 앱을 설치했습니다.</p>';
+  if (on.length) h += `<h2>설치한 학생 <small>${on.length}명 · 최근 순</small></h2>` + on.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(cl(s))}</small><br><small>${esc(s.app.slice(5))} 첫 로그인${s.push ? ' · 알림 켬' : ' · <span class="late">알림 꺼짐</span>'}</small></div></div>`).join('');
+  return h;
 }
 const info = s => `<b>${esc(s.name)}</b> <small>${esc([s.school, s.cls].filter(Boolean).join(' · '))}</small>`;
 let pickCls = '';
@@ -534,11 +565,13 @@ const chips = u => `<div class="chips">${u.questions.length ? u.questions.map(q 
 function ask(list) {
   const wait = rooms().filter(needs), who = c => D.students.find(s => s.code === c);
   let h = wait.length ? `<h2>답을 기다리는 질문 <small>${wait.length}개</small></h2>` + wait.map(r => { const s = who(r.code), m = r.msgs[r.msgs.length - 1]; return `<div class="row"><div class="who"><b>${esc(r.title)}</b> <small>${s ? esc(s.name) + ' · ' + esc(s.cls) : ''}</small><br><small>${esc(m.at.slice(5))} ${esc(m.text.slice(0, 60))}${m.photos.length ? ` (사진 ${m.photos.length}장)` : ''}</small></div><button class="main" data-room="${esc(r.id)}">열어서 답하기</button></div>`; }).join('') : '';
+  const did = rooms().filter(r => r.msgs.length && !needs(r)).slice(0, 30);
+  const old = did.length ? `<h2>답변한 질문 <small>최근 ${did.length}개</small></h2>` + did.map(r => { const s = who(r.code), m = r.msgs[r.msgs.length - 1], v = (m.clips || []).length; return `<div class="row"><div class="who"><b>${esc(r.title)}</b> <small>${s ? esc(s.name) + ' · ' + esc(s.cls) : ''}</small><br><small>${esc(m.at.slice(5))} ${m.who === '확인' ? '확인만 표시' : esc(m.text.slice(0, 40)) + (v ? ' (동영상)' : '') + (m.photos.length ? ` (사진 ${m.photos.length}장)` : '')}</small></div><button data-room="${esc(r.id)}">다시 보기</button></div>`; }).join('') : '';
   const all = list.flatMap(({ s, subs }) => subs.flatMap(u => u.questions.map(q => ({ s, u, q }))));
-  if (!all.length) return h + '<p class="empty">이 수업 숙제에 적힌 질문 번호는 아직 없습니다.</p>';
+  if (!all.length) return h + `<p class="empty">${md(lesson)} 수업 숙제에 적힌 질문 번호는 아직 없습니다.</p>` + old;
   return h + `<h2>${md(lesson)} 수업 질문 번호</h2><p class="mute">많이 물어본 문제부터 보여줍니다. 이름을 누르면 한 명에게, 버튼을 누르면 모두에게 답합니다.</p>` + by(all, x => x.s.cls).map(([c, xs]) => `<h2>${esc(c)} <small>질문 ${xs.length}개</small></h2>` +
     by(xs, x => x.q).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'ko', { numeric: true })).map(([q, ys]) => { const left = ys.filter(y => !y.u.solved.includes(q)); return `<div class="row"><div class="who"><b>${esc(q)}</b> <small>${ys.length}명</small></div>${left.length > 1 ? `<button data-rooms="${esc(JSON.stringify(left.map(y => y.u.id + '|' + q)))}">${left.length}명에게 한 번에 답하기</button>` : ''}
-    <div class="chips">${ys.map(({ s, u }) => `<button class="chip ${u.solved.includes(q) ? 'done' : ''}" data-room="${esc(u.id + '|' + q)}">${esc(s.name)}</button>`).join('')}</div></div>`; }).join('')).join('');
+    <div class="chips">${ys.map(({ s, u }) => `<button class="chip ${u.solved.includes(q) ? 'done' : ''}" data-room="${esc(u.id + '|' + q)}">${esc(s.name)}</button>`).join('')}</div></div>`; }).join('')).join('') + old;
 }
 function tops() {
   const e = Object.entries(D.boards); if (!e.length) return '';
@@ -556,7 +589,7 @@ function log() {
   }).join('');
 }
 const link = () => `<div class="seg wrap" style="margin-top:16px"><button class="main" data-form="student">학생 추가</button><button class="main" data-form="class">반 만들기</button><button data-invite="1" id="inv">단톡방 안내 문구 복사</button></div>` + (D.classes || []).map(({ cls: c, days }) => { const ss = D.students.filter(s => s.cls === c);
-  return `<h2>${esc(c)} <small>${ss.length}명 · ${days ? esc(days) + '요일' : '<span class="late">요일 없음</span>'}</small></h2><button data-form="class" data-c="${esc(c)}">요일 바꾸기</button> <button data-form="student" data-c="${esc(c)}">이 반에 학생 추가</button>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small><br><small>${s.push ? '알림 켬' : s.joined ? '로그인함, 알림 꺼짐' : '아직 로그인 안 함'}</small></div><button data-form="student" data-id="${esc(s.code)}">수정</button></div>`).join(''); }).join('');
+  return `<h2>${esc(c)} <small>${ss.length}명 · ${days ? esc(days) + '요일' : '<span class="late">요일 없음</span>'}</small></h2><button data-form="class" data-c="${esc(c)}">요일 바꾸기</button> <button data-form="student" data-c="${esc(c)}">이 반에 학생 추가</button>` + ss.map(s => `<div class="row"><div class="who"><b>${esc(s.name)}</b> <small>${esc(s.phone)}</small><br><small>${s.app ? '앱 설치함' + (s.push ? ', 알림 켬' : ', 알림 꺼짐') : '앱 설치 전'}</small></div><button data-form="student" data-id="${esc(s.code)}">수정</button></div>`).join(''); }).join('');
 const seg = (name, list, on) => `<div class="seg wrap" id="${name}">${list.map(x => `<button type="button" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`;
 const chosen = id => [...document.querySelectorAll('#' + id + ' [aria-pressed=true]')].map(b => b.dataset.v);
 function sheetForm(title, html, label, save) {
@@ -637,6 +670,8 @@ app.addEventListener('click', async e => {
     } catch (x) { toast(msg(x)); }
     teacher();
   }
+  else if (d.open) { tab = 'now'; lesson = d.l; pickCls = d.open; teacher(); scrollTo(0, 0); }
+  else if (d.names) toast(await copy(people().filter(s => !s.app).map(s => s.name).join(', ')) ? '이름을 복사했습니다' : '복사가 막혔습니다. 다른 브라우저로 열어주세요');
   else if ('pick' in d) { pickCls = d.pick; teacher(); }
   else if (d.go) { lesson = d.go; teacher(); }
   else if (d.tab) { tab = d.tab; teacher(); }
@@ -689,6 +724,12 @@ function banner(text, label, fn) {
   if (label) { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; box.firstChild.append(b); }
   const x = document.createElement('button'); x.textContent = '닫기'; x.onclick = () => box.innerHTML = ''; box.firstChild.append(x);
 }
+/* 현황과 설치 화면은 켜 두면 1분마다 저절로 새로 바뀐다 */
+setInterval(async () => {
+  const quiet = () => D?.role === 'teacher' && (tab === 'home' || tab === 'app') && !document.hidden && !document.querySelector('dialog[open]');
+  if (window.DEMO || !quiet()) return;
+  try { const n = await call('load'); if (quiet()) { D = n; const y = scrollY; teacher(); scrollTo(0, y); } } catch (e) {}
+}, 60000);
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { loadedAt = Date.now(); return; }
   const typing = [...document.querySelectorAll('input[type=text],textarea')].some(x => x.value) || picked.length || document.querySelector('dialog[open],.comp .pics img');

@@ -79,7 +79,7 @@ function api(action, key, arg) {
   if (action === 'login') return login_(arg);
   const me = who_(key);
   if (!me) throw new Error('로그인이 필요합니다.');
-  if (action === 'load') return me.teacher ? loadTeacher_() : loadStudent_(me.student);
+  if (action === 'load') { if (!me.teacher && arg.app) installed_(me.student['코드']); return me.teacher ? loadTeacher_() : loadStudent_(me.student); }
   if (action === 'view') return viewPhoto_(me, arg.id);
   if (action === 'photo') return savePhoto_(me, arg);
   if (action === 'say') return say_(me, arg);
@@ -248,6 +248,12 @@ function login_(a) {
   return hit[0]['코드'] + '-' + stamp_(hit[0]);
 }
 
+/* 홈 화면에 설치한 앱으로 처음 들어온 때를 한 번만 적는다 */
+function installed_(code) {
+  const had = function () { return rows_('기록').some(function (r) { return r['종류'] === '설치' && r['코드'] === code; }); };
+  if (!had()) locked_(function () { if (!had()) add_('기록', [now_(), '설치', code, today_(), '', '']); });
+}
+
 function nextLessons_(days, n) {
   const out = [];
   for (let i = 0, d = today_(); i < 15 && out.length < n; i++, d = addDays_(d, 1)) {
@@ -355,6 +361,7 @@ function loadTeacher_() {
         id: r.code + '@' + r.cls, code: r.code, name: r.name, school: r.s['학교'], cls: r.cls,
         days: r.days, fresh: r.fresh, call: r.s['부를이름'], since: r.since, phone: r.s['전화번호'],
         push: subs.some(function (x) { return x['코드'] === r.code; }),
+        app: (logs.filter(function (x) { return x.type === '설치' && x.code === r.code; })[0] || { at: '' }).at,
         joined: logs.some(function (x) { return x.type === '로그인' && x.code === r.code; })
       };
     }),
