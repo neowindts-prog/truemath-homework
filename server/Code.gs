@@ -83,9 +83,7 @@ function api(action, key, arg) {
   if (action === 'view') return viewPhoto_(me, arg.id);
   if (action === 'photo') return savePhoto_(me, arg);
   if (action === 'say') return say_(me, arg);
-  if (action === 'part') return part_(me, arg);
   if (me.teacher) {
-    if (action === 'clip') return clip_(arg);
     if (action === 'check') return check_(arg);
     if (action === 'notify') return notify_(arg);
     if (action === 'student') return saveStudent_(arg);
@@ -389,44 +387,9 @@ function checkPhotos_(ids, owner) {
   });
 }
 
-/* 풀이 동영상: 휴대폰이 구글 드라이브로 직접 올릴 수 있는 일회용 주소를 만들어 준다. */
-function clip_(a) {
-  const size = Number(a.size), type = /^video\/[\w.+-]+$/.test(a.type) ? a.type : 'video/mp4', props = PropertiesService.getScriptProperties();
-  if (!(size > 0)) throw new Error('동영상을 읽을 수 없습니다. 다시 골라주세요.');
-  if (size > 200 * 1024 * 1024) throw new Error('동영상이 너무 커요(200MB까지). 짧게 나눠 찍거나 유튜브 링크로 보내주세요.');
-  const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
-    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
-    headers: {
-      Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Origin: (String(props.getProperty('APP')).match(/^https:\/\/[^\/]+/) || [''])[0],
-      'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(size)
-    },
-    payload: JSON.stringify({ name: '선생님풀이_' + now_().replace(':', '시') + '분', mimeType: type, description: '선생님', parents: [props.getProperty('FOLDER')] })
-  });
-  const h = r.getHeaders(), url = h.Location || h.location;
-  if (r.getResponseCode() !== 200 || !url) { console.error(r.getContentText()); throw new Error('동영상 올리기를 시작하지 못했습니다. 잠시 뒤 다시 해주세요.'); }
-  return { url: url };
-}
-/* 영상을 조각으로 나눠 앱에 보낸다. 답변을 받은 학생과 선생님만 받을 수 있다. */
-const PART = 6 * 1024 * 1024;
-function part_(me, a) {
-  const id = String(a.id || ''), n = Math.floor(Number(a.n)) || 0;
-  const ok = /^[\w-]+$/.test(id) && n >= 0 && rows_('대화').some(function (r) { return (me.teacher || r['코드'] === me.student['코드']) && r['사진'].split(',').indexOf('v:' + id) >= 0; });
-  if (!ok) throw new Error('볼 수 없는 동영상입니다.');
-  const r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media', {
-    muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + n * PART + '-' + ((n + 1) * PART - 1) }
-  });
-  const h = r.getHeaders(), code = r.getResponseCode();
-  if (code !== 206 && code !== 200) throw new Error(code === 404 ? '지워진 동영상입니다.' : '동영상을 불러오지 못했습니다. 잠시 뒤 다시 눌러주세요.');
-  const bytes = r.getContent(), total = Number(String(h['Content-Range'] || h['content-range'] || '').split('/')[1]) || bytes.length;
-  return { data: Utilities.base64Encode(bytes), parts: Math.ceil(total / PART), size: total, type: String(h['Content-Type'] || h['content-type'] || 'video/mp4') };
-}
-/* 'v:드라이브파일' 또는 'y:유튜브영상' */
+/* 동영상은 저장하지 않는다. 선생님이 붙인 유튜브 링크만 'y:영상번호'로 적는다. */
 function checkClips_(clips) {
-  clips.forEach(function (c) {
-    if (/^y:[\w-]{11}$/.test(c)) return;
-    const f = /^v:[\w-]+$/.test(c) && DriveApp.getFileById(c.slice(2));
-    if (!f || f.getDescription() !== '선생님' || !/^video\//.test(f.getMimeType())) throw new Error('동영상을 확인할 수 없습니다.');
-  });
+  clips.forEach(function (c) { if (!/^y:[\w-]{11}$/.test(c)) throw new Error('유튜브 링크를 확인할 수 없습니다.'); });
 }
 
 function submit_(s, a) {
