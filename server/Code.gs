@@ -1,0 +1,429 @@
+/* 트루매쓰 숙제앱 - 서버 코드 (Apps Script의 Code.gs에 통째로 붙여넣기) */
+const TZ = 'Asia/Seoul';
+const HEADS = {
+  '학생': ['이름', '학교', '반', '수업요일', '부를이름', '사용', '등록일', '코드', '비밀번호'],
+  '제출': ['제출ID', '제출시각', '코드', '이름', '수업일', '질문', '메모', '사진', '해결한질문'],
+  '기록': ['시각', '종류', '코드', '수업일', '점수'],
+  '대화': ['시각', '방', '코드', '제목', '보낸이', '내용', '사진'],
+  '설정': ['항목', '값']
+};
+const DEFAULTS = [
+  ['마감일수', '2'],
+  ['독촉문구', '{이름}, 트루매쓰 태수쌤이야. 숙제한 거 사진 찍고 질문할 문제 번호를 어제까지 보내는건데...안 왔음. 오늘 밤 10시까지는 꼭 보내줘~\n{링크}'],
+  ['선생님링크', ''],
+  ['학생링크', ''],
+  ['점수_제시간', '10'],
+  ['점수_하루이상일찍', '3'],
+  ['점수_늦음', '3'],
+  ['점수_질문', '2'],
+  ['점수_연속최대', '5'],
+  ['점수_가산', '3'],
+  ['점수판이름', '상위3']
+];
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('숙제앱')
+    .addItem('1. 처음 설정', 'setup')
+    .addItem('2. 링크 만들기', 'makeLinks')
+    .addToUi();
+}
+
+function setup() {
+  const ui = SpreadsheetApp.getUi();
+  init_();
+  ui.alert('설정 완료! [학생] 시트에 이름, 학교, 반, 수업요일(예: 일 또는 월,목)을 적어주세요.');
+}
+
+function makeLinks() {
+  const ui = SpreadsheetApp.getUi();
+  const props = PropertiesService.getScriptProperties();
+  const ask = function (text, key) {
+    const old = props.getProperty(key);
+    const r = ui.prompt(text + (old ? '\n(비워 두면 지금 값 유지: ' + old + ')' : ''));
+    return r.getSelectedButton() === ui.Button.OK ? (r.getResponseText().trim() || old || '') : null;
+  };
+  const exec = ask('1/2. Apps Script 웹 앱 주소 (/exec 로 끝남)를 붙여넣어 주세요.', 'EXEC');
+  if (exec === null) return;
+  if (!/^https:\/\/script\.google\.com\/.*\/s\/[\w-]+\/exec$/.test(exec)) { ui.alert('주소가 /exec 로 끝나는지 확인해 주세요.'); return; }
+  const app = ask('2/2. 숙제앱 주소 (예: https://truemath-hw.pages.dev)를 붙여넣어 주세요.', 'APP');
+  if (app === null) return;
+  if (!/^https:\/\/[^\s?#]+$/.test(app) || /script\.google/.test(app)) { ui.alert('https:// 로 시작하는 숙제앱 주소를 넣어주세요.'); return; }
+  saveUrl_(exec, app);
+  ui.alert('완료! 선생님 링크는 [설정] 시트에, 학생 링크는 [설정] 시트에, 학생별 비밀번호는 [학생] 시트에 있습니다.');
+}
+
+function doGet() {
+  return ContentService.createTextOutput('트루매쓰 숙제앱 서버가 켜져 있습니다. 학생은 받은 링크로 들어와 주세요.');
+}
+
+/* 숙제앱(PWA)이 보내는 요청을 받는 곳 */
+function doPost(e) {
+  let out;
+  try {
+    const b = JSON.parse(e.postData.contents);
+    out = { ok: true, data: api(b.action, b.key, b.arg) };
+  } catch (x) {
+    out = { ok: false, error: String((x && x.message) || x) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/* 화면에서 부르는 유일한 입구. 여기서 누구인지 먼저 확인한다. */
+function api(action, key, arg) {
+  arg = arg || {};
+  if (action === 'login') return login_(arg);
+  const me = who_(key);
+  if (!me) throw new Error('로그인이 필요합니다.');
+  if (action === 'load') return me.teacher ? loadTeacher_() : loadStudent_(me.student);
+  if (action === 'view') return viewPhoto_(me, arg.id);
+  if (action === 'photo') return savePhoto_(me, arg);
+  if (action === 'say') return say_(me, arg);
+  if (me.teacher) {
+    if (action === 'check') return check_(arg);
+    if (action === 'solve') return solve_(arg);
+    if (action === 'log') return log_(arg);
+    if (action === 'unlog') return unlog_(arg);
+  } else {
+    if (action === 'submit') return submit_(me.student, arg);
+  }
+  throw new Error('할 수 없는 작업입니다.');
+}
+
+/* ---------- 내부 함수 (이름 끝에 _ 가 있으면 밖에서 부를 수 없음) ---------- */
+function book_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
+function token_() { return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40); }
+function clean_(s, n) { return String(s == null ? '' : s).replace(/^[\s=+@]+/, '').trim().slice(0, n); }
+function addDays_(d, n) {
+  const p = d.split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
+}
+function dow_(d) { return '일월화수목금토'.charAt(new Date(d + 'T00:00:00Z').getUTCDay()); }
+
+function locked_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
+}
+
+function init_() {
+  const b = book_();
+  Object.keys(HEADS).forEach(function (n) {
+    let s = b.getSheetByName(n);
+    if (!s) s = b.insertSheet(n);
+    if (s.getLastRow() === 0) {
+      s.getRange(1, 1, s.getMaxRows(), HEADS[n].length).setNumberFormat('@');
+      s.getRange(1, 1, 1, HEADS[n].length).setValues([HEADS[n]]).setFontWeight('bold');
+      s.setFrozenRows(1);
+    }
+    s.getRange(1, 1, 1, HEADS[n].length).setValues([HEADS[n]]);
+  });
+  const have = settings_();
+  DEFAULTS.forEach(function (r) { if (!(r[0] in have)) add_('설정', r); });
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('TEACHER')) props.setProperty('TEACHER', token_());
+  if (!props.getProperty('FOLDER')) props.setProperty('FOLDER', DriveApp.createFolder('트루매쓰 숙제 사진').getId());
+}
+
+function rows_(name) {
+  const s = book_().getSheetByName(name);
+  const last = s.getLastRow();
+  if (last < 2) return [];
+  const h = HEADS[name];
+  return s.getRange(2, 1, last - 1, h.length).getDisplayValues().map(function (r, i) {
+    const o = { _row: i + 2 };
+    h.forEach(function (k, j) { o[k] = String(r[j]).trim(); });
+    return o;
+  });
+}
+function add_(name, values) {
+  const s = book_().getSheetByName(name);
+  s.getRange(s.getLastRow() + 1, 1, 1, values.length).setNumberFormat('@').setValues([values]);
+}
+function put_(name, row, col, v) {
+  book_().getSheetByName(name).getRange(row, HEADS[name].indexOf(col) + 1).setNumberFormat('@').setValue(v);
+}
+function settings_() {
+  const o = {};
+  rows_('설정').forEach(function (r) { o[r['항목']] = r['값']; });
+  return o;
+}
+function lag_() {
+  const n = parseInt(settings_()['마감일수'], 10);
+  return n >= 0 && n < 7 ? n : 2;
+}
+
+function saveUrl_(exec, app) {
+  init_();
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('EXEC', exec);
+  props.setProperty('APP', app);
+  const url = app.replace(/\/$/, '') + '/?a=' + exec.split('/s/')[1].split('/')[0];
+  props.setProperty('URL', url);
+  rows_('설정').forEach(function (r) {
+    if (r['항목'] === '선생님링크') put_('설정', r._row, '값', url + '&s=' + props.getProperty('TEACHER'));
+    if (r['항목'] === '학생링크') put_('설정', r._row, '값', url);
+  });
+  students_(true);
+}
+
+/* 학생 명단. 새로 적은 학생에게는 코드와 6자리 비밀번호를 자동으로 붙인다. */
+function students_(fill) {
+  let list = rows_('학생').filter(function (r) { return r['이름']; });
+  if (fill) {
+    locked_(function () {
+      list = rows_('학생').filter(function (r) { return r['이름']; });
+      list.forEach(function (r) {
+        if (!r['코드']) put_('학생', r._row, '코드', r['코드'] = token_());
+        if (!r['등록일']) put_('학생', r._row, '등록일', r['등록일'] = today_());
+        if (!/^\d{4,8}$/.test(r['비밀번호'])) put_('학생', r._row, '비밀번호', r['비밀번호'] = String(100000 + parseInt(token_().slice(0, 8), 16) % 900000));
+      });
+    });
+  }
+  return list.filter(function (r) { return r['사용'] !== '쉼'; });
+}
+
+/* 로그인 열쇠 = 학생 코드 + 비밀번호로 만든 도장. 시트에서 비밀번호를 바꾸면 기존 로그인은 모두 풀린다. */
+function stamp_(s) {
+  const t = s['코드'] + s['비밀번호'] + PropertiesService.getScriptProperties().getProperty('TEACHER');
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t).map(function (b) { return ((b + 256) % 256).toString(16).padStart(2, '0'); }).join('').slice(0, 32);
+}
+function who_(key) {
+  key = String(key || '');
+  if (key.length < 30) return null;
+  if (key === PropertiesService.getScriptProperties().getProperty('TEACHER')) return { teacher: true };
+  const p = key.split('-');
+  const s = p.length === 2 && students_(false).filter(function (r) { return r['코드'] && r['코드'] === p[0]; })[0];
+  return s && stamp_(s) === p[1] ? { student: s } : null;
+}
+function login_(a) {
+  const name = String(a.name || '').replace(/\s/g, '').slice(0, 20), pin = String(a.pin || '').trim();
+  const cache = CacheService.getScriptCache(), k = 'fail_' + name, n = Number(cache.get(k) || 0);
+  if (n >= 8) throw new Error('여러 번 틀려서 10분 동안 잠겼습니다. 선생님께 비밀번호를 확인해 주세요.');
+  const s = students_(false).filter(function (r) { return r['코드'] && r['비밀번호'] && r['이름'].replace(/\s/g, '') === name && r['비밀번호'] === pin; })[0];
+  if (!s) {
+    cache.put(k, String(n + 1), 600);
+    throw new Error('이름이나 비밀번호가 맞지 않습니다.');
+  }
+  return s['코드'] + '-' + stamp_(s);
+}
+
+function nextLessons_(days, n) {
+  const out = [];
+  for (let i = 0, d = today_(); i < 15 && out.length < n; i++, d = addDays_(d, 1)) {
+    if (days.indexOf(dow_(d)) >= 0) out.push(d);
+  }
+  return out;
+}
+function sub_(r) {
+  const list = function (s) { return s ? s.split('\n').filter(String) : []; };
+  return {
+    id: r['제출ID'], at: r['제출시각'], code: r['코드'], lesson: r['수업일'], memo: r['메모'],
+    questions: list(r['질문']), solved: list(r['해결한질문']), photos: r['사진'] ? r['사진'].split(',') : []
+  };
+}
+
+function logs_() {
+  return rows_('기록').map(function (r) {
+    return { at: r['시각'], type: r['종류'], code: r['코드'], lesson: r['수업일'], pts: Number(r['점수']) || 0 };
+  });
+}
+function talks_(from, code) {
+  return rows_('대화').filter(function (r) { return r['시각'] >= from && (!code || r['코드'] === code); }).map(function (r) {
+    return { at: r['시각'], room: r['방'], code: r['코드'], title: r['제목'], who: r['보낸이'], text: r['내용'], photos: r['사진'] ? r['사진'].split(',') : [] };
+  });
+}
+function points_(set) {
+  const g = function (k, d) { const n = parseInt(set['점수_' + k], 10); return isNaN(n) ? d : n; };
+  return { ontime: g('제시간', 10), early: g('하루이상일찍', 3), late: g('늦음', 3), ask: g('질문', 2), streak: g('연속최대', 5), extra: g('가산', 3) };
+}
+
+/* 반별 점수판. 점수는 저장하지 않고 제출 기록에서 매번 새로 계산한다. 매달 0점에서 다시 시작. */
+function board_(mates, subs, logs, set) {
+  const p = points_(set), lag = lag_(), today = today_();
+  const nexts = mates.map(function (s) { return nextLessons_(s['수업요일'], 1)[0]; }).filter(String).sort();
+  const month = (nexts[0] || today).slice(0, 7);
+  const list = mates.map(function (s) {
+    const o = { code: s['코드'], name: s['이름'], pts: 0, streak: 0, ontime: 0, extra: 0 };
+    const start = [s['등록일'] || today, addDays_(today, -63)].sort()[1];
+    for (let d = start; d <= addDays_(today, 14); d = addDays_(d, 1)) {
+      if (s['수업요일'].indexOf(dow_(d)) < 0) continue;
+      const mine = subs.filter(function (x) { return x.code === o.code && x.lesson === d; });
+      const due = addDays_(d, -lag), first = mine.length ? mine[0].at.slice(0, 10) : '';
+      let got = 0;
+      if (!mine.length) {
+        const skip = logs.some(function (x) { return x.type === '제외' && x.code === o.code && x.lesson === d; });
+        if (!skip && today > due) o.streak = 0;
+        continue;
+      }
+      if (first <= due) {
+        o.streak++;
+        got = p.ontime + (first < due ? p.early : 0) + Math.min(o.streak - 1, p.streak);
+      } else { o.streak = 0; got = p.late; }
+      if (mine.some(function (x) { return x.questions.length; })) got += p.ask;
+      if (d.slice(0, 7) === month) { o.pts += got; if (first <= due) o.ontime++; }
+    }
+    logs.forEach(function (x) { if (x.type === '가산' && x.code === o.code && x.lesson.slice(0, 7) === month) o.extra += x.pts; });
+    o.pts += o.extra;
+    return o;
+  }).sort(function (a, b) { return b.pts - a.pts || (a.name < b.name ? -1 : 1); });
+  list.forEach(function (o) { o.rank = 1 + list.filter(function (x) { return x.pts > o.pts; }).length; });
+  return { month: month, points: p, list: list };
+}
+
+function loadStudent_(s) {
+  const from = addDays_(today_(), -35), set = settings_(), all = rows_('제출').map(sub_);
+  const lessons = nextLessons_(s['수업요일'], 2);
+  const mates = students_(false).filter(function (r) { return r['반'] === s['반'] && r['코드']; });
+  const b = board_(mates, all, logs_(), set);
+  const at = b.list.findIndex(function (o) { return o.code === s['코드']; }), me = b.list[at];
+  const above = b.list.filter(function (o) { return o.pts > me.pts; }).pop();
+  const open = set['점수판이름'] === '전체';
+  return {
+    role: 'student', today: today_(), lag: lag_(), name: s['이름'], cls: s['반'], lessons: lessons,
+    subs: all.filter(function (r) { return r.code === s['코드'] && r.lesson >= from; }),
+    talks: talks_(from, s['코드']),
+    progress: lessons.map(function (l) {
+      const t = mates.filter(function (m) { return m['수업요일'].indexOf(dow_(l)) >= 0; });
+      return { done: t.filter(function (m) { return all.some(function (x) { return x.code === m['코드'] && x.lesson === l; }); }).length, total: t.length };
+    }),
+    board: {
+      month: b.month, points: b.points, total: b.list.length, gap: above ? above.pts - me.pts : 0,
+      me: { rank: me.rank, pts: me.pts, streak: me.streak, extra: me.extra },
+      list: b.list.filter(function (o, i) { return open || i < 3 || o === me || o === above; })
+        .map(function (o) { return { rank: o.rank, name: o.name, pts: o.pts, streak: o.streak, me: o === me }; })
+    }
+  };
+}
+
+function loadTeacher_() {
+  const from = addDays_(today_(), -63), set = settings_(), logs = logs_();
+  const list = students_(true), all = rows_('제출').map(sub_), boards = {};
+  list.forEach(function (r) {
+    const c = r['반'];
+    if (!boards[c]) boards[c] = board_(list.filter(function (x) { return x['반'] === c; }), all, logs, set);
+  });
+  return {
+    role: 'teacher', today: today_(), lag: lag_(), template: set['독촉문구'] || DEFAULTS[1][1],
+    appUrl: PropertiesService.getScriptProperties().getProperty('URL') || '',
+    students: list.map(function (r) {
+      return {
+        code: r['코드'], name: r['이름'], school: r['학교'], cls: r['반'],
+        days: r['수업요일'], call: r['부를이름'], since: r['등록일'], pin: r['비밀번호']
+      };
+    }),
+    boards: boards, talks: talks_(from),
+    subs: all.filter(function (r) { return r.lesson >= from; }),
+    logs: logs.filter(function (r) { return r.lesson >= from; })
+  };
+}
+
+/* 사진 파일의 '설명'에 학생 코드를 적어 두고, 본인 사진인지 확인할 때 쓴다. */
+function savePhoto_(me, a) {
+  const data = String(a.data || '');
+  if (!/^[A-Za-z0-9+\/=]+$/.test(data) || data.length > 5e6) throw new Error('사진을 저장할 수 없습니다.');
+  const folder = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER'));
+  const name = (me.teacher ? '선생님답변' : me.student['이름']) + '_' + now_().replace(':', '시') + '분.jpg';
+  const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', name));
+  f.setDescription(me.teacher ? '선생님' : me.student['코드']);
+  return f.getId();
+}
+
+function checkPhotos_(ids, owner) {
+  ids.forEach(function (id) {
+    if (!/^[\w-]+$/.test(id) || DriveApp.getFileById(id).getDescription() !== owner) throw new Error('사진을 확인할 수 없습니다.');
+  });
+}
+
+function submit_(s, a) {
+  const photos = (a.photos || []).slice(0, 15).map(String);
+  if (!photos.length) throw new Error('숙제 사진을 올려주세요.');
+  if (nextLessons_(s['수업요일'], 2).indexOf(a.lesson) < 0) throw new Error('수업일이 맞지 않습니다. 화면을 새로 열어주세요.');
+  checkPhotos_(photos, s['코드']);
+  const q = (a.questions || []).slice(0, 40).map(function (x) { return clean_(x, 60).replace(/\n/g, ' '); }).filter(String);
+  if (!q.length && !a.none) throw new Error('질문할 문제 번호를 적거나 "질문 없음"을 눌러주세요.');
+  locked_(function () {
+    add_('제출', [token_().slice(0, 12), now_(), s['코드'], s['이름'], a.lesson, q.join('\n'), clean_(a.memo, 300), photos.join(','), '']);
+  });
+  return loadStudent_(s);
+}
+
+function viewPhoto_(me, id) {
+  id = String(id || '');
+  const ok = rows_('제출').concat(rows_('대화')).some(function (r) {
+    return (me.teacher || r['코드'] === me.student['코드']) && r['사진'].split(',').indexOf(id) >= 0;
+  });
+  if (!ok) throw new Error('볼 수 없는 사진입니다.');
+  return 'data:image/jpeg;base64,' + Utilities.base64Encode(DriveApp.getFileById(id).getBlob().getBytes());
+}
+
+function mark_(id, q, on) {
+  const r = rows_('제출').filter(function (x) { return x['제출ID'] === id; })[0];
+  if (!r) throw new Error('제출 기록을 찾을 수 없습니다.');
+  const s = sub_(r), next = s.solved.filter(function (x) { return x !== q; });
+  if (on && s.questions.indexOf(q) >= 0) next.push(q);
+  put_('제출', r._row, '해결한질문', next.join('\n'));
+  return next;
+}
+function solve_(a) { return locked_(function () { return mark_(a.id, a.q, a.on); }); }
+
+/* 질문방. 숙제 질문의 방 번호는 '제출ID|질문', 따로 보낸 질문은 'q...' */
+function room_(id) {
+  id = String(id || '');
+  const i = id.indexOf('|');
+  if (i > 0) {
+    const r = rows_('제출').filter(function (x) { return x['제출ID'] === id.slice(0, i); })[0];
+    if (r && sub_(r).questions.indexOf(id.slice(i + 1)) >= 0) return { id: id, code: r['코드'], title: id.slice(i + 1), sub: r['제출ID'] };
+  } else {
+    const t = rows_('대화').filter(function (x) { return x['방'] === id; })[0];
+    if (t) return { id: id, code: t['코드'], title: t['제목'] };
+  }
+  throw new Error('질문을 찾을 수 없습니다.');
+}
+function say_(me, a) {
+  const text = clean_(a.text, 1000), photos = (a.photos || []).slice(0, 6).map(String);
+  if (!text && !photos.length) throw new Error('내용을 쓰거나 사진을 올려주세요.');
+  checkPhotos_(photos, me.teacher ? '선생님' : me.student['코드']);
+  let rooms;
+  if (me.teacher) rooms = (a.rooms || []).slice(0, 60).map(room_);
+  else if (a.room) rooms = [room_(a.room)];
+  else {
+    const title = clean_(a.title, 60).replace(/\n/g, ' ');
+    if (!title) throw new Error('어떤 문제인지 적어주세요.');
+    rooms = [{ id: 'q' + token_().slice(0, 14), code: me.student['코드'], title: title }];
+  }
+  if (!rooms.length) throw new Error('보낼 질문이 없습니다.');
+  if (!me.teacher && rooms[0].code !== me.student['코드']) throw new Error('질문을 찾을 수 없습니다.');
+  locked_(function () {
+    rooms.forEach(function (r) {
+      add_('대화', [now_(), r.id, r.code, r.title, me.teacher ? '선생님' : '학생', text, photos.join(',')]);
+      if (r.sub) mark_(r.sub, r.title, !!me.teacher);
+    });
+  });
+  return me.teacher ? loadTeacher_() : loadStudent_(me.student);
+}
+function check_(a) {
+  const r = room_(a.room);
+  locked_(function () {
+    add_('대화', [now_(), r.id, r.code, r.title, '확인', '', '']);
+    if (r.sub) mark_(r.sub, r.title, true);
+  });
+  return loadTeacher_();
+}
+function log_(a) {
+  if (['독촉', '제외', '가산'].indexOf(a.type) < 0) throw new Error('잘못된 기록입니다.');
+  const at = now_(), pts = a.type === '가산' ? String(points_(settings_()).extra) : '';
+  locked_(function () { add_('기록', [at, a.type, clean_(a.code, 40), clean_(a.lesson, 10), pts]); });
+  return at;
+}
+function unlog_(a) {
+  return locked_(function () {
+    let done = false;
+    rows_('기록').reverse().forEach(function (r) {
+      if (done && a.type === '가산') return;
+      if (r['종류'] === a.type && r['코드'] === a.code && r['수업일'] === a.lesson) { book_().getSheetByName('기록').deleteRow(r._row); done = true; }
+    });
+    return true;
+  });
+}
