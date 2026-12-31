@@ -65,7 +65,10 @@ dialog button{background:none;color:#fff;border-color:#fff8}dialog img{display:b
 #rbody{padding:16px}.msg{max-width:86%;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--soft)}.msg.mine{margin-left:auto;background:var(--hi)}.msg p,dialog .msg p{margin:0;padding:0;white-space:pre-wrap}.msg small{color:var(--mute)}.msg.mine small{color:inherit}dialog .msg img{border-radius:8px;margin:8px 0 4px}
 .sys{text-align:center;color:var(--mute);font-size:14px;margin:0 0 12px}dialog p.sys,dialog p.err,dialog p.mute{padding:0 0 10px}
 .comp{border-top:1px solid var(--line);padding-top:14px}.comp .add{min-height:52px;padding:8px;margin:8px 0}.comp .pics{margin-top:8px}.comp .yt{display:block;margin:12px 0}.comp .yt input{margin-top:6px}
-.msg.wide{width:100%;max-width:100%}.clip{margin:8px 0 4px}.clip iframe{display:block;width:100%;aspect-ratio:3/4;max-height:70vh;border:0;border-radius:8px;background:#000}.clip iframe[src*=youtube]{aspect-ratio:16/9}.clip a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:700}.clip small{display:block}.msg p a{color:inherit;word-break:break-all}.comp .pics img{height:100%;margin:0}
+.msg.wide{width:100%;max-width:100%}.clip{margin:8px 0 4px}.clip iframe,.clip video{display:block;width:100%;border:0;border-radius:8px;background:#000}.clip iframe{aspect-ratio:16/9}.clip video{max-height:75vh}.clip>a{display:inline-flex;align-items:center;min-height:44px;color:inherit;font-weight:700}.clip .play{width:100%;min-height:56px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.comp .two .add{margin:0}.two .rec{min-height:52px;border:2px solid var(--blue);color:var(--blue);font-weight:700}
+.cam{width:100vw;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;background:#000;color:#fff}.cam[open]{display:flex;flex-direction:column}.cam video{flex:1;min-height:0;width:100%;object-fit:contain}.cam .bar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px calc(14px + env(safe-area-inset-bottom))}.cam .bar b{font-size:22px}.cam.on .bar b{color:#ff6b7f}
+.msg p a{color:inherit;word-break:break-all}.comp .pics img{height:100%;margin:0}
 .badge{display:inline-block;background:var(--red);color:var(--bg);border-radius:10px;padding:0 7px;font-size:13px;font-weight:700;margin-left:4px}
 .new{color:var(--red);font-weight:700}
 .rank{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:24px 0 4px}.rank strong{font-size:64px;line-height:1;color:var(--blue)}.rank span{font-size:20px;font-weight:600}
@@ -145,9 +148,59 @@ const redraw = () => D.role === 'teacher' ? teacher() : student();
 const ytId = u => (String(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/))([\w-]{11})(?![\w-])/) || [])[1] || '';
 const linkify = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
 function clipInto(box, c) {
-  const yt = c[0] === 'y', id = encodeURIComponent(c.slice(2)), d = document.createElement('div'); d.className = 'clip';
-  d.innerHTML = `<iframe src="${yt ? 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1&rel=0' : 'https://drive.google.com/file/d/' + id + '/preview'}" title="풀이 동영상" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><a target="_blank" rel="noopener" href="${yt ? 'https://www.youtube.com/watch?v=' + id : 'https://drive.google.com/file/d/' + id + '/view'}">크게 보기</a>${yt ? '' : '<small>방금 온 영상은 준비하는 데 몇 분 걸릴 수 있어요. 안 나오면 조금 뒤에 다시 열어보세요.</small>'}`;
-  box.append(d);
+  const id = c.slice(2), d = document.createElement('div'); d.className = 'clip'; box.append(d);
+  if (c[0] === 'y') {
+    d.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?playsinline=1&rel=0" title="풀이 동영상" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><a target="_blank" rel="noopener" href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}">유튜브에서 보기</a>`;
+    return;
+  }
+  const show = src => {
+    d.innerHTML = '<video controls playsinline></video><p class="mute" hidden>이 휴대폰에서 재생되지 않아요. <a download="풀이.mp4">저장해서 보기</a></p>';
+    const v = d.querySelector('video'); v.onerror = () => { d.querySelector('p').hidden = false; d.querySelector('a').href = src; }; v.src = src; v.play().catch(() => {});
+  };
+  d.innerHTML = '<button class="main play">▶ 풀이 동영상 보기</button><p class="err" role="alert"></p>';
+  const b = d.querySelector('button');
+  b.onclick = async () => {
+    b.disabled = true; d.querySelector('p').textContent = '';
+    try { show(await (films[id] ||= getClip(id, n => b.textContent = `불러오는 중 ${n}%`))); }
+    catch (e) { delete films[id]; b.disabled = false; b.textContent = '▶ 풀이 동영상 보기'; d.querySelector('p').textContent = msg(e); }
+  };
+}
+/* 영상을 조각으로 받아 앱 안에서 이어 붙인다 */
+const films = {};
+async function getClip(id, tell) {
+  const bytes = s => { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u; };
+  const get = async n => { for (let k = 0; ; k++) try { return await call('part', { id, n }); } catch (e) { if (k > 1) throw e; await new Promise(r => setTimeout(r, 1200)); } };
+  tell(0);
+  const first = await get(0), out = [bytes(first.data)]; let done = 1, next = 1;
+  tell(Math.round(100 / first.parts));
+  await Promise.all([0, 1, 2, 3].map(async () => { while (next < first.parts) { const n = next++; out[n] = bytes((await get(n)).data); tell(Math.round(++done / first.parts * 100)); } }));
+  return URL.createObjectURL(new Blob(out, { type: /quicktime/.test(first.type) ? 'video/mp4' : first.type }));
+}
+/* 앱 안에서 가볍게 녹화한다 (1분에 약 20MB) */
+async function record() {
+  const mt = ['video/mp4;codecs=avc1.42E01F,mp4a.40.2', 'video/mp4', 'video/webm'].find(x => window.MediaRecorder && MediaRecorder.isTypeSupported(x));
+  if (!mt || !navigator.mediaDevices?.getUserMedia) throw new Error('이 휴대폰에서는 앱 녹화가 안 돼요. "앨범에서 고르기"를 눌러주세요.');
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: true }); }
+  catch (e) { throw new Error('카메라와 마이크를 허용해 주세요. 안 되면 "앨범에서 고르기"를 눌러주세요.'); }
+  return new Promise(ok => {
+    const d = document.createElement('dialog'); d.className = 'cam'; d.setAttribute('aria-label', '풀이 녹화');
+    d.innerHTML = '<video muted playsinline autoplay></video><div class="bar"><button data-q>취소</button><b>0:00</b><button class="main" data-r>녹화 시작</button></div>';
+    document.body.append(d); const v = d.querySelector('video'); v.srcObject = st; v.play().catch(() => {}); d.showModal();
+    let m, t, sec = 0, keepIt = false; const parts = [];
+    const end = f => { clearInterval(t); st.getTracks().forEach(x => x.stop()); d.close(); d.remove(); ok(f); };
+    const stop = () => { keepIt = true; m.stop(); };
+    d.oncancel = e => { e.preventDefault(); d.querySelector('[data-q]').click(); };
+    d.querySelector('[data-q]').onclick = () => { if (m && m.state !== 'inactive') m.stop(); else end(null); };
+    d.querySelector('[data-r]').onclick = e => {
+      if (m) return stop();
+      m = new MediaRecorder(st, { mimeType: mt, videoBitsPerSecond: 2.5e6, audioBitsPerSecond: 96e3 });
+      m.ondataavailable = x => x.data.size && parts.push(x.data);
+      m.onstop = () => end(keepIt && parts.length ? new File(parts, '풀이', { type: mt.split(';')[0] }) : null);
+      m.start(1000); e.target.textContent = '녹화 끝내기'; d.classList.add('on');
+      t = setInterval(() => { sec++; d.querySelector('b').textContent = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); if (sec >= 600) stop(); }, 1000);
+    };
+  });
 }
 /* 구글 드라이브로 바로 올린다. 끊기면 올라간 곳부터 이어서 올린다. */
 async function upClip(file, tell) {
@@ -175,13 +228,15 @@ async function upClip(file, tell) {
 }
 function composer(box, label, send) {
   let pics = [], clips = []; const boss = D.role === 'teacher';
-  box.innerHTML = `<div class="comp"><textarea rows="3" maxlength="1000" aria-label="내용" placeholder="${D.role === 'teacher' ? '답변 쓰기' : '어디까지 풀었는지, 어디서 막혔는지 적어보세요'}"></textarea><div class="pics"></div><label class="add"><span>${D.role === 'teacher' ? '풀이 사진 붙이기' : '문제나 풀이 사진 붙이기'}</span><input type="file" accept="image/*" multiple></label>${boss ? '<label class="add"><span>풀이 동영상 찍기 또는 고르기</span><input type="file" class="vid" accept="video/*"></label><div class="clips"></div><label class="yt">유튜브 링크 (긴 해설일 때)<input type="url" inputmode="url" placeholder="https://youtu.be/..."></label>' : ''}<button class="main go" style="margin:4px 0">${label}</button><p class="err" role="alert"></p></div>`;
+  box.innerHTML = `<div class="comp"><textarea rows="3" maxlength="1000" aria-label="내용" placeholder="${D.role === 'teacher' ? '답변 쓰기' : '어디까지 풀었는지, 어디서 막혔는지 적어보세요'}"></textarea><div class="pics"></div><label class="add"><span>${D.role === 'teacher' ? '풀이 사진 붙이기' : '문제나 풀이 사진 붙이기'}</span><input type="file" accept="image/*" multiple></label>${boss ? '<div class="two"><button class="rec">풀이 동영상 찍기</button><label class="add"><span>앨범에서 고르기</span><input type="file" class="vid" accept="video/*"></label></div><div class="clips"></div><label class="yt">유튜브 링크 (긴 해설일 때)<input type="url" inputmode="url" placeholder="https://youtu.be/..."></label>' : ''}<button class="main go" style="margin:4px 0">${label}</button><p class="err" role="alert"></p></div>`;
   const f = q => box.querySelector(q), err = f('.err'), b = f('.go');
   const draw = () => { f('.pics').innerHTML = pics.map((p, i) => `<div><img src="${p.src}" alt="붙인 사진 ${i + 1}"><button data-x="${i}" aria-label="사진 ${i + 1} 빼기">✕</button></div>`).join(''); };
   f('.pics').onclick = e => { const x = e.target.dataset.x; if (x && !b.disabled) { pics.splice(+x, 1); draw(); } };
-  const drawClips = () => { f('.clips').innerHTML = clips.map((c, i) => `<div class="row"><span><b>동영상</b> <small>${c.file.size < 1e6 ? '1MB 미만' : Math.round(c.file.size / 1e6) + 'MB'}</small></span><button data-v="${i}">빼기</button></div>`).join(''); };
+  const drawClips = () => { f('.clips').innerHTML = clips.map((c, i) => `<div class="row"><span><b>동영상</b> <small>${c.file.size < 1e6 ? '1MB 미만' : Math.round(c.file.size / 1e6) + 'MB' + (c.file.size > 6e7 ? ' · 커서 학생이 여는 데 오래 걸려요' : '')}</small></span><button data-v="${i}">빼기</button></div>`).join(''); };
   if (boss) {
-    f('.vid').onchange = e => { const v = e.target.files[0]; e.target.value = ''; err.textContent = ''; if (!v) return; if (clips.length > 1) return err.textContent = '동영상은 한 번에 2개까지예요.'; if (v.size > 500 * 1024 * 1024) return err.textContent = '동영상이 너무 커요(500MB까지). 짧게 나눠 찍거나 유튜브 링크로 보내주세요.'; clips.push({ file: v }); drawClips(); };
+    const put = v => { err.textContent = ''; if (!v) return; if (clips.length > 1) return err.textContent = '동영상은 한 번에 2개까지예요.'; if (v.size > 200 * 1024 * 1024) return err.textContent = '동영상이 너무 커요(200MB까지). "풀이 동영상 찍기"로 찍거나 유튜브 링크로 보내주세요.'; clips.push({ file: v }); drawClips(); };
+    f('.vid').onchange = e => { const v = e.target.files[0]; e.target.value = ''; put(v); };
+    f('.rec').onclick = async () => { err.textContent = ''; if (clips.length > 1) return put({}); try { put(await record()); } catch (x) { err.textContent = msg(x); } };
     f('.clips').onclick = e => { const v = e.target.dataset.v; if (v && !b.disabled) { clips.splice(+v, 1); drawClips(); } };
   }
   f('input[type=file]').onchange = async e => { err.textContent = ''; for (const file of [...e.target.files].slice(0, 6 - pics.length)) try { pics.push({ src: await shrink(file) }); draw(); } catch (x) { err.textContent = msg(x); } e.target.value = ''; };
