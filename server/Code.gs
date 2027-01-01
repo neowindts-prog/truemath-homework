@@ -23,7 +23,8 @@ const DEFAULTS = [
   ['점수_질문', '2'],
   ['점수_연속최대', '5'],
   ['점수_가산', '3'],
-  ['점수판이름', '상위3']
+  ['점수판이름', '상위3'],
+  ['정식시작일', '']
 ];
 
 function onOpen() {
@@ -301,7 +302,8 @@ function board_(mates, subs, logs, set) {
       if (!mine.length && (s.days.indexOf(dow_(d)) < 0 || due < (s.fresh[dow_(d)] || ''))) continue;
       if (!mine.length) {
         const skip = logs.some(function (x) { return x.type === '제외' && x.code === o.code && x.cls === s.cls && x.lesson === d; });
-        if (!skip && today > due) o.streak = 0;
+        /* 정식 시작일 전에 마감된 숙제는 안 내도 연속 기록이 끊기지 않는다 */
+        if (!skip && today > due && due >= (set['정식시작일'] || '')) o.streak = 0;
         continue;
       }
       if (first <= due) {
@@ -355,7 +357,7 @@ function loadTeacher_() {
     if (r.days && !boards[r.cls]) boards[r.cls] = board_(list.filter(function (x) { return x.cls === r.cls; }), all, logs, set);
   });
   return {
-    role: 'teacher', today: today_(), lag: lag_(), templates: [1, 2, 3].map(function (n) { return set['독촉문구' + n] || DEFAULTS[n][1]; }),
+    role: 'teacher', today: today_(), lag: lag_(), start: set['정식시작일'] || '', templates: [1, 2, 3].map(function (n) { return set['독촉문구' + n] || DEFAULTS[n][1]; }),
     appUrl: PropertiesService.getScriptProperties().getProperty('URL') || '',
     students: list.map(function (r) {
       return {
