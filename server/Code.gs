@@ -8,7 +8,8 @@ const HEADS = {
   '대화': ['시각', '방', '코드', '제목', '보낸이', '내용', '사진'],
   '알림': ['시각', '알림ID', '코드', '문구', '방'],
   '구독': ['시각', '코드', '주소'],
-  '설정': ['항목', '값']
+  '설정': ['항목', '값'],
+  '오류': ['시각', '코드', '이름', '어디서', '내용', '사진', '기기']
 };
 const DEFAULTS = [
   ['마감일수', '2'],
@@ -88,6 +89,7 @@ function api(action, key, arg) {
   if (action === 'view') return viewPhoto_(me, arg.id);
   if (action === 'photo') return savePhoto_(me, arg);
   if (action === 'say') return say_(me, arg);
+  if (action === 'oops') return oops_(me, arg);
   const box = me.teacher ? BOSS : me.student['코드'];
   if (action === 'sub') return subscribe_(box, arg);
   if (action === 'inbox') return notices_(box, 1, 5);
@@ -396,6 +398,15 @@ function savePhoto_(me, a) {
   const f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', name));
   f.setDescription(me.teacher ? '선생님' : me.student['코드']);
   return f.getId();
+}
+
+/* 앱에서 사진을 못 열거나 못 올렸을 때 [오류] 시트에 한 줄 남긴다. 원인을 찾는 데만 쓴다. */
+function oops_(me, a) {
+  locked_(function () {
+    add_('오류', [now_(), me.teacher ? BOSS : me.student['코드'], me.teacher ? BOSS : me.student['이름'],
+      clean_(a.where, 40), clean_(a.why, 300), clean_(a.file, 60), clean_(a.ua, 250)]);
+  });
+  return true;
 }
 
 function checkPhotos_(ids, owner) {
