@@ -248,7 +248,7 @@ function openStudent(code, c, l) {
   const st = l ? state(s, l) : { k: '', subs: [] }, pics = st.subs.flatMap(u => u.photos), qs = st.subs.flatMap(u => u.questions.map(q => ({ u, q }))), memo = st.subs.map(u => u.memo).filter(Boolean);
   const own = rooms().filter(r => r.code === code && !r.sub && !r.chat), chat = getRoom('c:' + code), m = chat.msgs.filter(x => x.who !== '확인').pop();
   $('#rname').textContent = s.name + ' · ' + s.cls;
-  $('#rbody').innerHTML = `<p class="mute">${l ? `${md(l)} 수업 숙제 · ` : ''}${{ ok: '제출 ' + st.subs[0]?.at.slice(5), late: '<span class="late">늦게 제출</span> ' + st.subs[0]?.at.slice(5), miss: '<span class="late">안 냄</span>', wait: '아직 안 냄 (마감 전)', skip: '이번엔 제외' }[st.k] || ''}</p>
+  $('#rbody').innerHTML = `<p class="mute">${l ? `${md(l)} 수업 숙제 · ` : ''}${{ ok: '제출 ' + st.subs[0]?.at.slice(5), late: '<span class="late">늦게 제출</span> ' + st.subs[0]?.at.slice(5), miss: '<span class="late">안 냄</span>', wait: l && D.today > due(l) ? '아직 안 냄 (연습 기간)' : '아직 안 냄 (마감 전)', skip: '이번엔 제외' }[st.k] || ''}</p>
   <button class="main go" data-chatto="c:${esc(code)}" style="margin:0 0 6px">1:1 대화하기${needs(chat) ? ' · 새 메시지' : ''}</button>${m ? `<p class="mute">마지막 대화 ${esc(m.at.slice(5))} ${m.who === '선생님' ? '나' : esc(s.name)}: ${esc(m.text.slice(0, 50) || '사진')}</p>` : ''}
   <h2>숙제와 질문 사진</h2>${pics.length ? `<button id="spics">사진 ${pics.length}장 보기</button>` : '<p class="mute">올린 사진이 없습니다.</p>'}${memo.map(x => `<p>"${esc(x)}"</p>`).join('')}
   <h2>질문 번호 <small>${qs.length}개</small></h2>${qs.length ? `<p class="mute">번호를 누르면 답변을 보낼 수 있습니다. 줄 그은 번호는 답한 질문입니다.</p><div class="chips">${qs.map(({ u, q }) => `<button class="chip ${u.solved.includes(q) ? 'done' : ''}" data-chatto="${esc(u.id + '|' + q)}">${esc(q)}</button>`).join('')}</div>` : `<p class="mute">${st.subs.length ? '질문 없이 냈습니다.' : '아직 없습니다.'}</p>`}
@@ -471,9 +471,11 @@ function state(s, l) {
   const subs = D.subs.filter(x => x.code === s.code && x.cls === s.cls && x.lesson === l);
   if (subs.length) return { k: isLate(subs[0]) ? 'late' : 'ok', subs };
   if (has('제외', s, l)) return { k: 'skip', subs };
-  return { k: D.today > due(l) ? 'miss' : 'wait', subs };
+  return { k: D.today > due(l) && !trial(l) ? 'miss' : 'wait', subs };
 }
-const counts = (s, l) => D.subs.some(x => x.code === s.code && x.cls === s.cls && x.lesson === l) || (s.days.includes(dow(l)) && due(l) >= s.since && due(l) >= ((s.fresh || {})[dow(l)] || ''));
+/* 정식 시작일 전에 마감되는 수업은 연습 기간: 모두 보여주되 '안 냄'으로 세지 않는다 */
+const trial = l => due(l) < (D.start || '');
+const counts = (s, l) => D.subs.some(x => x.code === s.code && x.cls === s.cls && x.lesson === l) || (s.days.includes(dow(l)) && (due(l) >= s.since || (trial(l) && l >= s.since)) && due(l) >= ((s.fresh || {})[dow(l)] || ''));
 const roster = l => D.students.filter(s => counts(s, l)).sort((a, b) => a.cls < b.cls ? -1 : a.cls > b.cls ? 1 : 0);
 async function copy(t) {
   try { await navigator.clipboard.writeText(t); return true; } catch (e) {
@@ -513,12 +515,12 @@ function cards_() {
     for (let i = 0; i <= 13; i++) { const l = add(D.today, i), on = ss.filter(s => counts(s, l)); if (on.length) return { c, l, list: on.map(s => ({ s, ...state(s, l) })) }; }
   }).filter(Boolean).sort((a, b) => a.l < b.l ? -1 : a.l > b.l ? 1 : 0);
 }
-const left = l => { const n = Math.round((Date.parse(due(l)) - Date.parse(D.today)) / 864e5); return n < 0 ? '<b class="late">마감 지남</b>' : n ? `마감 ${n}일 전` : '<b class="late">오늘 밤 마감</b>'; };
+const left = l => { const n = Math.round((Date.parse(due(l)) - Date.parse(D.today)) / 864e5); return n < 0 ? (trial(l) ? '마감 지남 (연습)' : '<b class="late">마감 지남</b>') : n ? `마감 ${n}일 전` : '<b class="late">오늘 밤 마감</b>'; };
 const SIGN = { ok: ['✓', '제출'], late: ['△', '늦게 제출'], miss: ['✕', '안 냄'], wait: ['', '아직'], skip: ['–', '제외'] };
 function home() {
   const open = openQ().length, off = people().filter(s => !s.app).length, cs = cards_();
   return `<div class="seg" style="margin-top:16px"><button data-tab="ask">답할 질문 <b class="${open ? 'late' : ''}">${open}개</b></button><button data-tab="app">앱 안 깐 학생 <b class="${off ? 'late' : ''}">${off}명</b></button></div>
-  <p class="mute legend"><span class="st ok">✓ 제출</span><span class="st late">△ 늦음</span><span class="st miss">✕ 안 냄</span><span class="st wait">아직</span></p>
+  ${D.today < (D.start || '') ? `<div class="note"><p><b>연습 기간</b>입니다. ${md(D.start)} 밤 마감 숙제부터 "안 냄"으로 셉니다.</p></div>` : ''}<p class="mute legend"><span class="st ok">✓ 제출</span><span class="st late">△ 늦음</span><span class="st miss">✕ 안 냄</span><span class="st wait">아직</span></p>
   <p class="mute" style="margin:10px 0 0">이름을 누르면 사진, 질문 번호, 1:1 대화가 열립니다.</p><div class="grid">${cs.map(({ c, l, list }) => { const got = list.filter(x => x.subs.length).length, all = list.filter(x => x.k !== 'skip').length, q = list.flatMap(x => x.subs).reduce((n, u) => n + u.questions.filter(z => !u.solved.includes(z)).length, 0);
     return `<section class="card"><button class="top" data-open="${esc(c)}" data-l="${l}"><span><b>${esc(c)}</b><small>${md(l)} 수업 · ${left(l)}${q ? ` · 질문 ${q}개` : ''}</small></span><strong>${got}<i>/${all}</i></strong></button><div class="prog"><i style="width:${all ? got / all * 100 : 0}%"></i></div>
     <div class="names">${list.map(({ s, k }) => `<button class="st ${k}" data-stu="${esc(s.code)}" data-c="${esc(c)}" data-l="${l}" aria-label="${esc(s.name)} ${SIGN[k][1]}">${SIGN[k][0] ? SIGN[k][0] + ' ' : ''}${esc(s.name)}</button>`).join('')}</div></section>`; }).join('')}</div>`;
@@ -550,7 +552,7 @@ function now(list) {
   const onn = [...new Set(todo.filter(x => x.s.push).map(x => x.s.code))].length;
   if (todo.length) h += `<h2>아직 안 온 학생 <small>${todo.length}명</small></h2>${onn ? `<button class="main" data-all="${onn}">알림 켠 ${onn}명에게 독촉 푸시</button>` : ''}` + todo.map(({ s, k }) => {
     const did = nudges(s, lesson), r = did[did.length - 1];
-    return `<div class="row"><div class="who">${info(s)}<br><small>${r ? `<span class="late">독촉 ${did.length}번</span> · 마지막 ${esc(r.at.slice(5))}` : k === 'miss' ? '<span class="late">마감 지남</span>' : '마감 전'}${s.push ? '' : ' · 알림 꺼짐'}</small></div>
+    return `<div class="row"><div class="who">${info(s)}<br><small>${r ? `<span class="late">독촉 ${did.length}번</span> · 마지막 ${esc(r.at.slice(5))}` : k === 'miss' ? '<span class="late">마감 지남</span>' : D.today > due(lesson) ? '마감 지남 (연습 기간)' : '마감 전'}${s.push ? '' : ' · 알림 꺼짐'}</small></div>
     <button data-skip="${esc(s.id)}">이번엔 제외</button><button class="${s.push ? 'main' : ''}" data-ping="${esc(s.id)}">독촉 푸시${did.length ? ` ${did.length + 1}차` : ''}</button></div>`;
   }).join('');
   if (done.length) h += `<h2>제출한 학생 <small>${done.length}명</small></h2>` + done.map(({ s, subs }) => subs.map((u, i) => `<div class="row"><div class="who">${info(s)}<br><small>${esc(u.at.slice(5))}${i ? ' 추가 제출' : ''}${isLate(u) ? ' · <span class="late">늦음</span>' : ''}</small></div>
