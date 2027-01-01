@@ -63,14 +63,18 @@ function doGet() {
 }
 
 /* 숙제앱(PWA)이 보내는 요청을 받는 곳 */
+/* 요청 하나를 처리하는 동안 같은 시트를 두 번 읽지 않게 기억해 둔다. 쓰거나 잠그면 잊는다. */
+let MEMO = null;
 function doPost(e) {
   let out;
+  MEMO = {};
   try {
     const b = JSON.parse(e.postData.contents);
     out = { ok: true, data: api(b.action, b.key, b.arg) };
   } catch (x) {
     out = { ok: false, error: String((x && x.message) || x) };
   }
+  MEMO = null;
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -120,6 +124,7 @@ function dow_(d) { return '일월화수목금토'.charAt(new Date(d + 'T00:00:00
 function locked_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
+  if (MEMO) MEMO = {};
   try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
 }
 
@@ -143,6 +148,10 @@ function init_() {
 }
 
 function rows_(name) {
+  if (!MEMO) return read_(name);
+  return (MEMO[name] = MEMO[name] || read_(name)).map(function (r) { return Object.assign({}, r); });
+}
+function read_(name) {
   const s = book_().getSheetByName(name);
   if (!s) return [];
   const last = s.getLastRow();
@@ -155,6 +164,7 @@ function rows_(name) {
   });
 }
 function add_(name, values) {
+  if (MEMO) delete MEMO[name];
   let s = book_().getSheetByName(name);
   if (!s) {
     s = book_().insertSheet(name);
@@ -163,7 +173,9 @@ function add_(name, values) {
   }
   s.getRange(s.getLastRow() + 1, 1, 1, values.length).setNumberFormat('@').setValues([values]);
 }
+function cut_(name, row) { if (MEMO) delete MEMO[name]; book_().getSheetByName(name).deleteRow(row); }
 function put_(name, row, col, v) {
+  if (MEMO) delete MEMO[name];
   book_().getSheetByName(name).getRange(row, HEADS[name].indexOf(col) + 1).setNumberFormat('@').setValue(v);
 }
 function settings_() {
@@ -193,7 +205,7 @@ function saveUrl_(exec, app) {
 /* 학생 명단. 새로 적은 학생에게는 코드를 자동으로 붙인다. */
 function students_(fill) {
   let list = rows_('학생').filter(function (r) { return r['이름']; });
-  if (fill) {
+  if (fill && list.some(function (r) { return !r['코드'] || !r['등록일']; })) {
     locked_(function () {
       list = rows_('학생').filter(function (r) { return r['이름']; });
       list.forEach(function (r) {
@@ -555,7 +567,7 @@ function unlog_(a) {
     let done = false;
     rows_('기록').reverse().forEach(function (r) {
       if (done && a.type === '가산') return;
-      if (r['종류'] === a.type && r['코드'] === a.code && r['반'] === a.cls && r['수업일'] === a.lesson) { book_().getSheetByName('기록').deleteRow(r._row); done = true; }
+      if (r['종류'] === a.type && r['코드'] === a.code && r['반'] === a.cls && r['수업일'] === a.lesson) { cut_('기록', r._row); done = true; }
     });
     return true;
   });
@@ -587,7 +599,7 @@ function unsubscribe_(s, a) {
   return true;
 }
 function drop_(urls) {
-  rows_('구독').reverse().forEach(function (r) { if (urls.indexOf(r['주소']) >= 0) book_().getSheetByName('구독').deleteRow(r._row); });
+  rows_('구독').reverse().forEach(function (r) { if (urls.indexOf(r['주소']) >= 0) cut_('구독', r._row); });
 }
 
 /* 선생님이 보내는 독촉 알림. 실제로 전달된 학생만 독촉 기록에 남긴다. */
