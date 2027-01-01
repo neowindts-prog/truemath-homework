@@ -536,8 +536,8 @@ async function send() {
   try {
     for (const [i, p] of batch.entries()) p.id ||= await up(p, i, batch.length, b);
     D = await call('submit', { cls: kc, lesson: target, questions, none: noq, memo, photos: batch.map(p => p.id) });
-    const now = D.classes.find(c => c.cls === kc).board.me, up = now.pts - before;
-    picked = []; none = false; draft = { q: '', memo: '' }; student(); scrollTo(0, 0); toast('제출 완료!' + (up > 0 ? ` +${up}점, 지금 ${now.rank}등이에요` : ' 수고했어요'));
+    const now = D.classes.find(c => c.cls === kc).board.me, gain = now.pts - before;
+    picked = []; none = false; draft = { q: '', memo: '' }; student(); scrollTo(0, 0); toast('제출 완료!' + (gain > 0 ? ` +${gain}점, 지금 ${now.rank}등이에요` : ' 수고했어요'));
   } catch (e) { err.textContent = msg(e) + ' 다시 눌러주세요.'; b.textContent = label; b.disabled = false; }
   busy = false;
 }
