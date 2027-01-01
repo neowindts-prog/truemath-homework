@@ -1,12 +1,23 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-17', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
+const V = 'truemath-hw-18', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (e.request.method !== 'GET') return;
+  /* 글꼴 목록은 받아둔 것을 먼저 쓰고 뒤에서 새로 받는다 */
+  if (u.hostname === 'fonts.googleapis.com') {
+    e.respondWith(caches.open('tmhw-font').then(async c => {
+      const old = await c.match(e.request), net = fetch(e.request).then(r => { if (r.ok || r.type === 'opaque') c.put(e.request, r.clone()); return r; });
+      if (old) { net.catch(() => {}); return old; }
+      return net;
+    }));
+    return;
+  }
+  if (u.origin !== location.origin) return;
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request.url, { cache: 'no-cache' }).catch(() => caches.match('./')));
+    /* 저장해 둔 화면을 바로 연다. 새 버전은 이 파일의 V 가 바뀔 때 통째로 다시 받는다. */
+    e.respondWith(caches.open(V).then(c => c.match('./')).then(r => r || fetch(e.request.url, { cache: 'no-cache' })));
   } else {
     e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
   }

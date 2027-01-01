@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-title" content="트루매쓰 숙제"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="truemath-192.png"><link rel="apple-touch-icon" href="truemath-180.png">
 <title>트루매쓰 숙제</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#10131f);--ink:light-dark(#141a33,#eef0fa);--mute:light-dark(#59607a,#a9afc8);--line:light-dark(#d5daea,#323852);--blue:light-dark(#1f3fc4,#9db0ff);--field:light-dark(#1f3fc4,#22368f);--red:light-dark(#cc1f3a,#ff8b9b);--hi:light-dark(#ffe45c,#6b5a00);--soft:light-dark(#eff2fd,#1b2033)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -62,6 +62,8 @@ dialog button{background:none;color:#fff;border-color:#fff8}dialog img{display:b
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:8px;width:max-content;max-width:90vw}#toast:empty{display:none}
 #room{width:min(620px,100vw);background:var(--bg);color:var(--ink)}#room .top{background:var(--field);color:#fff}#room .top button{background:none}
 #room button{background:var(--bg);color:var(--ink);border-color:var(--line)}#room .top button{color:#fff;border-color:#fff8}#room .main{background:var(--field);color:#fff}
+.sync header::after{content:"";position:fixed;left:0;top:0;height:3px;width:40%;background:var(--hi);z-index:5;animation:go 1.1s ease-in-out infinite}.sync #again{opacity:.6}@keyframes go{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media (prefers-reduced-motion:reduce){.sync header::after{animation:none;width:100%}}
+.sk{height:96px;border-radius:12px;background:var(--soft);margin-top:16px}
 #rbody{padding:16px}#rbody p.late{padding:0;margin:0 0 12px;font-size:15px}.msg img{display:block;width:100%;border-radius:8px;margin:8px 0 4px}.nm{border:0;background:none;padding:4px 0;min-height:36px;font-weight:700;font-size:17px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px;text-decoration-thickness:2px}td .nm{font-size:15px}#room .chip{background:var(--hi);border:0}#room .chip.done{background:var(--soft);color:var(--mute)}.quick{margin:0 0 12px}.quick button{font-size:15px}.msg{max-width:86%;margin:0 0 12px;padding:10px 14px;border-radius:12px;background:var(--soft)}.msg.mine{margin-left:auto;background:var(--hi)}.msg p,dialog .msg p{margin:0;padding:0;white-space:pre-wrap}.msg small{color:var(--mute)}.msg.mine small{color:inherit}dialog .msg img{border-radius:8px;margin:8px 0 4px}
 .sys{text-align:center;color:var(--mute);font-size:14px;margin:0 0 12px}dialog p.sys,dialog p.err,dialog p.mute{padding:0 0 10px}
 .comp{border-top:1px solid var(--line);padding-top:14px}.comp .add{min-height:52px;padding:8px;margin:8px 0}.comp .pics{margin-top:8px}.comp .yt{display:block;margin:12px 0}.comp .yt input{margin-top:6px}
@@ -99,8 +101,28 @@ async function call(action, arg) {
   } catch (e) { throw new Error(navigator.onLine ? '서버에 연결하지 못했습니다.' : '인터넷 연결을 확인해 주세요.'); }
   let j; try { j = await r.json(); } catch (e) { throw new Error('서버가 응답하지 않습니다. 잠시 뒤 다시 열어주세요.'); }
   if (!j.ok) throw new Error(j.error);
+  if (j.data?.role && body.key === KEY) keepD(j.data);
   return j.data;
 }
+/* 마지막으로 받은 자료를 이 기기에 두었다가, 다음에 열 때 먼저 보여주고 새 자료는 뒤에서 받는다 */
+const SHAPE = 1;
+let lastText = '';
+function keepD(d) { lastText = JSON.stringify(d); store.set('hw-d', JSON.stringify({ v: SHAPE, k: KEY, d: lastText })); }
+function savedD() {
+  let d; try { const o = JSON.parse(store.get('hw-d')); if (o.v !== SHAPE || o.k !== KEY) return null; lastText = o.d; d = JSON.parse(o.d); } catch (e) { return null; }
+  const t = new Date(Date.now() + 324e5).toISOString().slice(0, 10);
+  if (d.today !== t) {
+    d.today = t; lastText = '';
+    /* 날짜가 바뀌었으면 지난 수업은 다음 주 같은 요일로 넘긴다 */
+    for (const c of d.classes) if (c.lessons) {
+      const x = c.lessons.map((l, i) => { let n = l; while (n < t) n = add(n, 7); return { l: n, n: n === l ? c.done[i] : 0 }; }).sort((a, b) => a.l < b.l ? -1 : 1).filter((o, i, a) => !i || o.l !== a[i - 1].l);
+      c.lessons = x.map(o => o.l); c.done = x.map(o => o.n);
+    }
+  }
+  return d;
+}
+const typing = () => [...document.querySelectorAll('input[type=text],input[type=url],textarea')].some(x => x.value) || picked.length || document.activeElement?.matches('input,textarea,select') || document.querySelector('dialog[open],.comp .pics img');
+const syncing = on => document.documentElement.classList.toggle('sync', on);
 const msg = e => String(e && e.message || e).replace(/^(Exception|Error): /, '');
 const add = (d, n) => { const p = d.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); };
 const dow = d => '일월화수목금토'[new Date(d + 'T00:00:00Z').getUTCDay()];
@@ -691,7 +713,31 @@ app.addEventListener('click', async e => {
     teacher();
   }
 });
-window.boot = async () => { try { lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw'; app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header>'; D = await call('load'); shareKey(); if (D.role === 'teacher') { teacher(); if (location.hash === '#bell') { history.replaceState(null, '', location.pathname + location.search); openNews(); } if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); return; } if (canPush() && Notification.permission !== 'granted' && !passed) return askPush(); student(); if (location.hash === '#bell') { history.replaceState(null, '', location.pathname + location.search); openNews(); } if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {}); } catch (e) { fail(e); } };
+/* 첫 화면 그리기. false 면 알림 허용 화면을 먼저 보여준 것 */
+function firstView() {
+  if (D.role === 'teacher') teacher();
+  else if (canPush() && Notification.permission !== 'granted' && !passed) { askPush(); return false; }
+  else student();
+  return true;
+}
+window.boot = async () => {
+  lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw';
+  const key = KEY, old = window.DEMO ? null : savedD(), bell = location.hash === '#bell', was = lastText;
+  let shown = false;
+  if (old) try { D = old; shown = firstView(); syncing(true); } catch (e) { D = null; }
+  if (!D) app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>불러오는 중</h1></div></header><main class="in" aria-hidden="true"><div class="sk"></div><div class="sk"></div><div class="sk"></div></main>';
+  try {
+    const n = await call('load'); if (key !== KEY) return;
+    const same = old && was && was === JSON.stringify(n); D = n; shareKey();
+    if (!old) shown = firstView();
+    else if (!same) { if (shown && !typing() && !busy) { const y = scrollY; redraw(); scrollTo(0, y); } else { freshChat(); drawBell(); } }
+    if (bell && shown) { history.replaceState(null, '', location.pathname + location.search); openNews(); }
+    if (canPush() && Notification.permission === 'granted') syncPush().catch(() => {});
+  } catch (e) {
+    if (key !== KEY) return;
+    if (!old || /^로그인이/.test(msg(e))) fail(e); else toast('마지막에 본 화면이에요. ' + msg(e));
+  } finally { syncing(false); }
+};
 
 /* ---------- 앱: 링크 기억하기, 설치 ---------- */
 const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -705,7 +751,7 @@ function readLink(t) {
   return true;
 }
 function askLogin() {
-  D = null;
+  D = null; store.set('hw-d', '');
   app.innerHTML = '<header><div class="in"><p>트루매쓰 숙제</p><h1>내 휴대폰 번호</h1><p>처음 한 번만 누르면 다음부터는 바로 열려요.</p></div></header><main class="in"><form id="lf"><label for="ln">010 뒤의 숫자 8개</label><div class="tel"><span>010 -</span><input id="ln" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="0000-0000"></div><button class="main go" id="lb">들어가기</button><p class="mute">알림을 묻는 창이 뜨면 "허용"을 눌러주세요.</p><p class="err" id="le" role="alert"></p></form><button id="boss" style="border:0;padding:6px 0;margin-top:24px;color:var(--mute);font-size:14px;text-decoration:underline">선생님 링크 넣기</button></main>';
   $('#boss').onclick = askLink;
   const i = $('#ln'), num = () => eight(i); dash(i);
@@ -736,9 +782,8 @@ setInterval(async () => {
 }, 60000);
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { loadedAt = Date.now(); return; }
-  const typing = [...document.querySelectorAll('input[type=text],textarea')].some(x => x.value) || picked.length || document.querySelector('dialog[open],.comp .pics img');
-  if (!D || busy || typing || Date.now() - loadedAt < 30000) return;
-  try { const n = await call('load'); if (D && !busy && !picked.length && !document.querySelector('dialog[open]')) { D = n; redraw(); } } catch (e) {}
+  if (!D || busy || typing() || Date.now() - loadedAt < 30000) return;
+  try { const n = await call('load'); if (D && !busy && !typing()) { D = n; const y = scrollY; redraw(); scrollTo(0, y); } } catch (e) {}
 });
 if (!window.DEMO) {
   document.body.prepend($('#install'));
@@ -751,7 +796,13 @@ if (!window.DEMO) {
     const m = document.createElement('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.append(m);
     if (fresh) history.replaceState(null, '', location.pathname);
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    /* 새 버전이 받아지면, 열자마자 아무것도 안 하고 있을 때만 바로 바꾼다. 아니면 다음에 열 때 바뀐다. */
+    const had = !!navigator.serviceWorker.controller, t0 = Date.now(); let touched = false;
+    addEventListener('pointerdown', () => touched = true, { once: true });
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !touched && !busy && !typing() && Date.now() - t0 < 15000) location.reload(); });
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
   const phone = ios || /Android/.test(ua), kakao = /KAKAOTALK/i.test(ua), inner = kakao || /; wv\)|NAVER\(|Instagram|FBAN|FBAV|Line\//i.test(ua);
   const full = location.origin + location.pathname + '?a=' + API + (boss ? '&s=' + KEY : '');
   let ask = null;
