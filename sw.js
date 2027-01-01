@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-15', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
+const V = 'truemath-hw-16', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -13,16 +13,17 @@ self.addEventListener('fetch', e => {
 });
 /* 알림: 신호를 받으면 본인 문구를 서버에서 읽어와 띄운다. 못 읽어도 기본 문구는 반드시 띄운다. */
 async function show() {
-  let list = [], c;
+  let list = [], c, boss = false;
   try {
     c = await caches.open('tmhw-auth');
-    const a = await (await c.match('auth')).json(), seen = await (await c.match('seen'))?.json() || [];
+    const a = await (await c.match('auth')).json(); boss = !!a.boss;
+    const seen = await (await c.match('seen'))?.json() || [];
     const r = await fetch('https://script.google.com/macros/s/' + a.api + '/exec', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'inbox', key: a.key }), signal: AbortSignal.timeout(20000) });
     const j = await r.json();
     if (j.ok) list = j.data.filter(n => !seen.includes(n.id)).slice(-3);
     await c.put('seen', new Response(JSON.stringify([...seen, ...list.map(n => n.id)].slice(-30))));
   } catch (e) {}
-  if (!list.length) list = [{ id: 'news', text: '선생님이 보낸 새 소식이 있어요. 눌러서 확인해 주세요.' }];
+  if (!list.length) list = [{ id: 'news', text: boss ? '학생이 보낸 새 메시지가 있습니다. 눌러서 확인해 주세요.' : '선생님이 보낸 새 소식이 있어요. 눌러서 확인해 주세요.' }];
   /* 아이콘 오른쪽 위 숫자: 앱의 종을 눌러 읽기 전까지 받은 알림 개수 */
   try {
     c ||= await caches.open('tmhw-auth');
