@@ -1,7 +1,14 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-20', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
+const V = 'truemath-hw-21', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
+/* 19번은 제출이 안 되는 고장 난 화면이었다. 19번이 남아 있던 폰은 열려 있는 화면까지 바로 새 화면으로 바꾼다. */
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const k = await caches.keys(), bad = k.includes('truemath-hw-19');
+  await Promise.all(k.filter(x => x.startsWith('truemath-hw-') && x !== V).map(x => caches.delete(x)));
+  await self.clients.claim();
+  /* 화면 바꾸기는 기다리지 않는다: 이 파일이 켜지기를 새 화면이 기다리므로 서로 멈출 수 있다 */
+  if (bad) self.clients.matchAll({ type: 'window' }).then(w => w.forEach(x => x.navigate(x.url).catch(() => {}))).catch(() => {});
+})()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;

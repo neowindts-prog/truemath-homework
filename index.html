@@ -386,7 +386,21 @@ function splitQ(t) {
    열거나 올리다 실패하면 선생님이 볼 수 있게 [오류] 시트에 남긴다(서버가 아직 옛 버전이면 조용히 넘어간다). */
 const isHeic = f => /hei[cf]/i.test(f.type || '') || /\.hei[cf]$/i.test(f.name || '');
 const mb = f => f ? (f.size / 1048576).toFixed(1) + 'MB ' + (f.type || (f.name || '').split('.').pop() || '형식모름') : '';
-function report(where, file, why) { try { if (!window.DEMO && KEY) call('oops', { where, why: String(why || '').slice(0, 300), file: mb(file), ua: navigator.userAgent.slice(0, 250) }).catch(() => {}); } catch (e) {} }
+const VER = 21;
+/* 카메라를 여는 동안 폰이 앱을 꺼버리면 찍은 사진이 사라진다. 누른 때를 적어두었다가 다시 켜졌을 때 알려준다. */
+const pickAt = () => { const t = +store.get('hw-pick') || 0; return Date.now() - t < 600000 ? t : 0; };
+document.addEventListener('click', e => { if (e.target.matches?.('input[type=file]')) store.set('hw-pick', String(Date.now())); }, true);
+['change', 'cancel'].forEach(n => document.addEventListener(n, e => { if (e.target.matches?.('input[type=file]')) store.set('hw-pick', ''); }, true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => store.set('hw-pick', ''), 4000); });
+function lostPick() {
+  if (!pickAt()) return; store.set('hw-pick', '');
+  report('사진 고르는 중 앱이 꺼짐', null, '');
+  const el = $('#err'); if (el) el.textContent = '사진을 찍는 동안 휴대폰이 앱을 껐어요. 카메라로 먼저 다 찍은 다음, 여기서 "사진 보관함(갤러리)"을 골라 올려주세요.';
+}
+let bugs = 0;
+const bug = e => { const m = msg(e); if (bugs++ < 3 && m && !/ResizeObserver|Script error|Load failed|Failed to fetch/.test(m)) report('앱 오류', null, m); };
+addEventListener('error', e => { if (e.message) bug(e.error || e.message); }); addEventListener('unhandledrejection', e => bug(e.reason));
+function report(where, file, why) { try { if (!window.DEMO && KEY) call('oops', { where, why: 'v' + VER + ' ' + String(why || '').slice(0, 300), file: mb(file), ua: navigator.userAgent.slice(0, 250) }).catch(() => {}); } catch (e) {} }
 function openImg(blob) {
   return new Promise((ok, no) => {
     const url = URL.createObjectURL(blob), im = new Image();
@@ -508,7 +522,7 @@ function paneHw(mine) {
   <button class="main go" id="send">${mine.length ? '추가로 제출하기' : '제출하기'}</button><p class="err" id="err" role="alert"></p>
   <h2>내가 낸 숙제</h2>${D.subs.length ? D.subs.slice().reverse().map(s => `<div class="row"><div class="who"><b>${md(s.lesson)} ${esc(s.cls)}</b><br><small>${esc(s.at)} 제출${isLate(s) ? ' · <span class="late">늦음</span>' : ''}</small></div>
   <button data-view="${esc(s.id)}">사진 ${s.photos.length}장</button>
-  ${chips(s)}</div>`).join('') : '<p class="empty">아직 낸 숙제가 없어요.</p>'}<button id="logout" style="margin-top:32px">로그아웃</button>`;
+  ${chips(s)}</div>`).join('') : '<p class="empty">아직 낸 숙제가 없어요.</p>'}<button id="logout" style="margin-top:32px">로그아웃</button> <small class="mute">앱 버전 ${VER}</small>`;
   $('#q').value = draft.q; $('#memo').value = draft.memo;
   drawPics(); setNone();
   $('#file').onchange = async e => {
@@ -538,7 +552,7 @@ async function send() {
     D = await call('submit', { cls: kc, lesson: target, questions, none: noq, memo, photos: batch.map(p => p.id) });
     const now = D.classes.find(c => c.cls === kc).board.me, gain = now.pts - before;
     picked = []; none = false; draft = { q: '', memo: '' }; student(); scrollTo(0, 0); toast('제출 완료!' + (gain > 0 ? ` +${gain}점, 지금 ${now.rank}등이에요` : ' 수고했어요'));
-  } catch (e) { err.textContent = msg(e) + ' 다시 눌러주세요.'; b.textContent = label; b.disabled = false; }
+  } catch (e) { if (!/번째 사진을 올리지/.test(msg(e))) report('숙제 제출', null, msg(e)); err.textContent = msg(e) + ' 다시 눌러주세요.'; b.textContent = label; b.disabled = false; }
   busy = false;
 }
 
@@ -785,7 +799,8 @@ function firstView() {
   else student();
   return true;
 }
-window.boot = async () => {
+window.boot = async () => { await boot_(); if (D?.role === 'student') lostPick(); };
+const boot_ = async () => {
   lesson = null; cls = ''; picked = []; none = false; draft = { q: '', memo: '' }; stab = 'hw';
   const key = KEY, old = window.DEMO ? null : savedD(), bell = location.hash === '#bell', was = lastText;
   let shown = false;
@@ -862,11 +877,14 @@ if (!window.DEMO) {
     if (fresh) history.replaceState(null, '', location.pathname);
   }
   if ('serviceWorker' in navigator) {
-    /* 새 버전이 받아지면, 열자마자 아무것도 안 하고 있을 때만 바로 바꾼다. 아니면 다음에 열 때 바뀐다. */
+    /* 새 버전이 받아지면, 사진을 고르거나 글을 쓰는 중이 아닐 때 바로 바꾼다. 앱으로 돌아올 때마다 새 버전이 있는지 본다. */
     const had = !!navigator.serviceWorker.controller, t0 = Date.now(); let touched = false;
     addEventListener('pointerdown', () => touched = true, { once: true });
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !touched && !busy && !typing() && Date.now() - t0 < 15000) location.reload(); });
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    let old = false;
+    const swap = () => { if (old && !busy && !typing() && !pickAt()) { old = false; location.reload(); } };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; old = true; if (!touched && Date.now() - t0 < 15000) swap(); });
+    setInterval(swap, 3000);
+    navigator.serviceWorker.register('sw.js').then(g => document.addEventListener('visibilitychange', () => { if (!document.hidden) g.update().catch(() => {}); })).catch(() => {});
   }
   const phone = ios || /Android/.test(ua), kakao = /KAKAOTALK/i.test(ua), inner = kakao || /; wv\)|NAVER\(|Instagram|FBAN|FBAV|Line\//i.test(ua);
   const full = location.origin + location.pathname + '?a=' + API + (boss ? '&s=' + KEY : '');
