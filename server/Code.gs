@@ -6,7 +6,7 @@ const HEADS = {
   '제출': ['제출ID', '제출시각', '코드', '이름', '수업일', '질문', '메모', '사진', '해결한질문', '반'],
   '기록': ['시각', '종류', '코드', '수업일', '점수', '반'],
   '대화': ['시각', '방', '코드', '제목', '보낸이', '내용', '사진'],
-  '알림': ['시각', '알림ID', '코드', '문구'],
+  '알림': ['시각', '알림ID', '코드', '문구', '방'],
   '구독': ['시각', '코드', '주소'],
   '설정': ['항목', '값']
 };
@@ -83,6 +83,9 @@ function api(action, key, arg) {
   if (action === 'view') return viewPhoto_(me, arg.id);
   if (action === 'photo') return savePhoto_(me, arg);
   if (action === 'say') return say_(me, arg);
+  const box = me.teacher ? BOSS : me.student['코드'];
+  if (action === 'sub') return subscribe_(box, arg);
+  if (action === 'inbox') return notices_(box, 1, 5);
   if (me.teacher) {
     if (action === 'check') return check_(arg);
     if (action === 'notify') return notify_(arg);
@@ -94,14 +97,14 @@ function api(action, key, arg) {
     if (action === 'unlog') return unlog_(arg);
   } else {
     if (action === 'submit') return submit_(me.student, arg);
-    if (action === 'sub') return subscribe_(me.student, arg);
     if (action === 'unsub') return unsubscribe_(me.student, arg);
-    if (action === 'inbox') return notices_(me.student['코드'], 1, 5);
   }
   throw new Error('할 수 없는 작업입니다.');
 }
 
 /* ---------- 내부 함수 (이름 끝에 _ 가 있으면 밖에서 부를 수 없음) ---------- */
+/* 알림과 구독 시트에서 선생님 본인을 가리키는 이름 */
+const BOSS = '선생님';
 function book_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function today_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm'); }
@@ -363,7 +366,7 @@ function loadTeacher_() {
         joined: logs.some(function (x) { return x.type === '로그인' && x.code === r.code; })
       };
     }),
-    boards: boards, talks: talks_(from),
+    boards: boards, talks: talks_(from), vapid: vapidKey_().pub, notices: notices_(BOSS, 30, 60),
     classes: rows_('반').filter(function (r) { return r['반']; }).map(function (r) { return { cls: r['반'], days: r['수업요일'] }; }),
     subs: all.filter(function (r) { return r.lesson >= from; }),
     logs: logs.filter(function (r) { return r.lesson >= from; })
@@ -425,11 +428,14 @@ function mark_(id, q, on) {
 }
 function solve_(a) { return locked_(function () { return mark_(a.id, a.q, a.on); }); }
 
-/* 질문방. 숙제 질문의 방 번호는 '제출ID|질문', 따로 보낸 질문은 'q...' */
+/* 질문방. 숙제 질문의 방 번호는 '제출ID|질문', 따로 보낸 질문은 'q...', 학생마다 하나인 1:1 대화는 'c:학생코드' */
 function room_(id) {
   id = String(id || '');
   const i = id.indexOf('|');
-  if (i > 0) {
+  if (id.indexOf('c:') === 0) {
+    const s = students_(false).filter(function (x) { return x['코드'] && x['코드'] === id.slice(2); })[0];
+    if (s) return { id: id, code: s['코드'], title: '1:1 대화', chat: true };
+  } else if (i > 0) {
     const r = rows_('제출').filter(function (x) { return x['제출ID'] === id.slice(0, i); })[0];
     if (r && sub_(r).questions.indexOf(id.slice(i + 1)) >= 0) return { id: id, code: r['코드'], title: id.slice(i + 1), sub: r['제출ID'] };
   } else {
@@ -459,9 +465,13 @@ function say_(me, a) {
       if (r.sub) mark_(r.sub, r.title, !!me.teacher);
     });
   });
-  if (me.teacher) {
-    try { tell_(rooms.map(function (r) { return { code: r.code, text: '선생님 답변이 왔어요: ' + r.title + (clips.length ? ' (풀이 동영상)' : '') }; })); } catch (x) { console.error(x); }
-  }
+  const body = (text || (clips.length ? '유튜브 링크를 보냈어요' : '사진을 보냈어요')).replace(/\s+/g, ' ').slice(0, 200);
+  try {
+    tell_(rooms.map(function (r) {
+      if (!me.teacher) return { code: BOSS, room: r.id, text: me.student['이름'] + (r.chat ? '' : ' 질문 (' + r.title + ')') + ': ' + body };
+      return { code: r.code, room: r.id, text: r.chat ? '선생님: ' + body : '선생님 답변이 왔어요: ' + r.title + (clips.length ? ' (풀이 동영상)' : '') };
+    }));
+  } catch (x) { console.error(x); }
   return me.teacher ? loadTeacher_() : loadStudent_(me.student);
 }
 function check_(a) {
@@ -561,12 +571,12 @@ function allowPush() {
 function notices_(code, days, max) {
   const from = addDays_(today_(), -days);
   return rows_('알림').filter(function (r) { return r['코드'] === code && r['시각'] >= from; }).slice(-max)
-    .map(function (r) { return { id: r['알림ID'], at: r['시각'], text: r['문구'] }; });
+    .map(function (r) { return { id: r['알림ID'], at: r['시각'], text: r['문구'], room: r['방'] }; });
 }
-function subscribe_(s, a) {
+function subscribe_(code, a) {
   const url = String(a.endpoint || '');
   if (!PUSH_HOSTS.test(url) || url.length > 1500) throw new Error('이 브라우저는 알림을 지원하지 않습니다.');
-  locked_(function () { drop_([url]); add_('구독', [now_(), s['코드'], url]); });
+  locked_(function () { drop_([url]); add_('구독', [now_(), code, url]); });
   return true;
 }
 function unsubscribe_(s, a) {
@@ -591,7 +601,7 @@ function notify_(a) {
   return { at: at, sent: sent };
 }
 function tell_(items) {
-  locked_(function () { items.forEach(function (x) { add_('알림', [now_(), token_().slice(0, 12), x.code, x.text]); }); });
+  locked_(function () { items.forEach(function (x) { add_('알림', [now_(), token_().slice(0, 12), x.code, x.text, x.room || '']); }); });
   const codes = items.map(function (x) { return x.code; });
   const subs = rows_('구독').filter(function (r) { return codes.indexOf(r['코드']) >= 0 && PUSH_HOSTS.test(r['주소']); });
   if (!subs.length) return [];
