@@ -321,7 +321,7 @@ function hist_(s, subs, logs, set, from) {
     if (!sub && !on) continue;
     const skip = skips.some(function (x) { return x.lesson === d; });
     const k = sub ? (sub.at.slice(0, 10) > due ? 'late' : 'ok') : skip ? 'skip' : today > due && !trial ? 'miss' : 'wait';
-    if (d > today && k === 'wait') continue;
+    if (d > today && k === 'wait' && today <= due) continue;
     const day = notes.filter(function (x) { return x.lesson === d; }), did = day.some(function (x) { return x.code === s.code; });
     out.push({ l: d, k: k, at: sub ? sub.at : '', note: did ? 1 : day.length && k !== 'skip' ? 0 : null });
   }
@@ -329,7 +329,8 @@ function hist_(s, subs, logs, set, from) {
 }
 /* 반 평균은 숫자만 보낸다. 다른 학생이 냈는지 안 냈는지는 학생 앱에 보내지 않는다. */
 function average_(lists, trial) {
-  const all = [].concat.apply([], lists), pc = function (on, of) { return of.length ? Math.round(of.filter(on).length / of.length * 100) : null; };
+  /* 마감이 지난 수업만 센다. 아직 낼 수 있는 숙제를 세면 먼저 낸 학생만 잡혀 평균이 부풀려진다 */
+  const edge = addDays_(today_(), lag_()), all = [].concat.apply([], lists).filter(function (r) { return r.l < edge; }), pc = function (on, of) { return of.length ? Math.round(of.filter(on).length / of.length * 100) : null; };
   return {
     /* 연습 기간에는 안 낸 것을 세지 않으므로 숙제 평균을 내지 않는다 */
     hw: trial ? null : pc(function (r) { return r.k !== 'miss'; }, all.filter(function (r) { return r.k !== 'skip' && r.k !== 'wait'; })),
