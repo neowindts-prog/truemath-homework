@@ -9,6 +9,7 @@ const HEADS = {
   '알림': ['시각', '알림ID', '코드', '문구', '방'],
   '구독': ['시각', '코드', '주소'],
   '설정': ['항목', '값'],
+  '얼굴': ['코드', '사진'],
   '오류': ['시각', '코드', '이름', '어디서', '내용', '사진', '기기']
 };
 const DEFAULTS = [
@@ -102,6 +103,10 @@ function api(action, key, arg) {
     if (action === 'solve') return solve_(arg);
     if (action === 'log') return log_(arg);
     if (action === 'unlog') return unlog_(arg);
+    if (action === 'note') return note_(arg);
+    if (action === 'rename') return rename_(arg);
+    if (action === 'faces') return faces_();
+    if (action === 'face') return saveFaces_(arg);
   } else {
     if (action === 'submit') return submit_(me.student, arg);
     if (action === 'unsub') return unsubscribe_(me.student, arg);
@@ -371,7 +376,7 @@ function loadTeacher_() {
     if (r.days && !boards[r.cls]) boards[r.cls] = board_(list.filter(function (x) { return x.cls === r.cls; }), all, logs, set);
   });
   return {
-    role: 'teacher', today: today_(), lag: lag_(), start: set['정식시작일'] || '', templates: [1, 2, 3].map(function (n) { return set['독촉문구' + n] || DEFAULTS[n][1]; }),
+    role: 'teacher', faces: PropertiesService.getScriptProperties().getProperty('FACES') || '', today: today_(), lag: lag_(), start: set['정식시작일'] || '', templates: [1, 2, 3].map(function (n) { return set['독촉문구' + n] || DEFAULTS[n][1]; }),
     appUrl: PropertiesService.getScriptProperties().getProperty('URL') || '',
     students: list.map(function (r) {
       return {
@@ -582,6 +587,71 @@ function unlog_(a) {
     });
     return true;
   });
+}
+
+/* 오답노트 검사. 완료한 학생만 [기록]에 한 줄 남긴다. 줄이 없으면 안 한 것이다. */
+function note_(a) {
+  const items = (a.items || []).slice(0, 200);
+  locked_(function () {
+    const same = function (r, x) { return r['종류'] === '오답노트' && r['코드'] === String(x.code) && r['반'] === String(x.cls) && r['수업일'] === String(x.lesson); };
+    const now = rows_('기록'), off = items.filter(function (x) { return !x.on; });
+    items.forEach(function (x) {
+      if (x.on && !now.some(function (r) { return same(r, x); })) add_('기록', [now_(), '오답노트', clean_(x.code, 40), clean_(x.lesson, 10), '', clean_(x.cls, 60)]);
+    });
+    if (off.length) rows_('기록').reverse().forEach(function (r) { if (off.some(function (x) { return same(r, x); })) cut_('기록', r._row); });
+  });
+  return true;
+}
+
+/* 학생이 적은 질문 이름을 선생님이 바꾼다. 나눈 대화와 알림도 새 이름으로 따라간다. */
+function rename_(a) {
+  const to = clean_(a.to, 60).replace(/\n/g, ' ');
+  if (!to) throw new Error('바꿀 문제 번호를 적어주세요.');
+  locked_(function () {
+    (a.rooms || []).slice(0, 60).map(String).forEach(function (id) {
+      const i = id.indexOf('|');
+      if (id.indexOf('c:') === 0) return;
+      let next = id;
+      if (i > 0) {
+        const old = id.slice(i + 1), r = rows_('제출').filter(function (x) { return x['제출ID'] === id.slice(0, i); })[0];
+        if (!r) throw new Error('제출 기록을 찾을 수 없습니다. 새로고침해 주세요.');
+        const s = sub_(r);
+        if (s.questions.indexOf(old) < 0) throw new Error('이미 바뀐 질문입니다. 새로고침해 주세요.');
+        if (old === to) return;
+        /* 같은 학생이 이미 그 번호로도 적었으면 하나로 합친다. 둘 다 답했을 때만 답한 것으로 둔다. */
+        const done = function (q) { return s.solved.indexOf(q) >= 0; }, twin = s.questions.indexOf(to) >= 0, ok = done(old) && (!twin || done(to));
+        const qs = s.questions.map(function (q) { return q === old ? to : q; }).filter(function (q, k, all) { return all.indexOf(q) === k; });
+        put_('제출', r._row, '질문', qs.join('\n'));
+        put_('제출', r._row, '해결한질문', s.solved.filter(function (q) { return q !== old && q !== to; }).concat(ok ? [to] : []).join('\n'));
+        next = id.slice(0, i + 1) + to;
+      }
+      rows_('대화').forEach(function (x) { if (x['방'] === id) { if (next !== id) put_('대화', x._row, '방', next); put_('대화', x._row, '제목', to); } });
+      if (next !== id) rows_('알림').forEach(function (x) { if (x['방'] === id) put_('알림', x._row, '방', next); });
+    });
+  });
+  return loadTeacher_();
+}
+
+/* 학생 얼굴 사진(작은 정사각형). 선생님 화면에서만 읽을 수 있다. */
+function faces_() {
+  const list = {};
+  rows_('얼굴').forEach(function (r) { if (r['사진']) list[r['코드']] = r['사진']; });
+  return { v: PropertiesService.getScriptProperties().getProperty('FACES') || '', list: list };
+}
+function saveFaces_(a) {
+  const known = rows_('학생').map(function (r) { return r['코드']; }), items = (a.items || []).slice(0, 60);
+  items.forEach(function (x) {
+    if (!x.code || known.indexOf(x.code) < 0) throw new Error('학생을 찾을 수 없습니다. 새로고침해 주세요.');
+    if (!/^[A-Za-z0-9+\/=]{100,45000}$/.test(String(x.data || ''))) throw new Error('사진을 저장할 수 없습니다.');
+  });
+  locked_(function () {
+    items.forEach(function (x) {
+      const r = rows_('얼굴').filter(function (y) { return y['코드'] === x.code; })[0];
+      if (r) put_('얼굴', r._row, '사진', x.data); else add_('얼굴', [x.code, x.data]);
+    });
+    PropertiesService.getScriptProperties().setProperty('FACES', String(Date.now()));
+  });
+  return faces_();
 }
 
 /* ---------- 휴대폰 알림 (웹 푸시) ----------
