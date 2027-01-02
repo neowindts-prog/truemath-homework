@@ -1,5 +1,5 @@
 /* 앱 화면만 저장한다. 숙제와 사진은 저장하지 않는다. 화면을 고치면 V 숫자를 올린다. */
-const V = 'truemath-hw-22', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
+const V = 'truemath-hw-23', SHELL = ['./', 'manifest.webmanifest', 'truemath-192.png', 'truemath-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 /* 19번은 제출이 안 되는 고장 난 화면이었다. 19번이 남아 있던 폰은 열려 있는 화면까지 바로 새 화면으로 바꾼다. */
 self.addEventListener('activate', e => e.waitUntil((async () => {
