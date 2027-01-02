@@ -24,6 +24,7 @@ const DEFAULTS = [
   ['점수_늦음', '3'],
   ['점수_질문', '2'],
   ['점수_연속최대', '5'],
+  ['점수_오답노트', '3'],
   ['점수_가산', '3'],
   ['점수판이름', '상위3'],
   ['정식시작일', '']
@@ -105,6 +106,7 @@ function api(action, key, arg) {
     if (action === 'unlog') return unlog_(arg);
     if (action === 'note') return note_(arg);
     if (action === 'rename') return rename_(arg);
+    if (action === 'history') return history_(arg);
     if (action === 'faces') return faces_();
     if (action === 'face') return saveFaces_(arg);
   } else {
@@ -303,7 +305,42 @@ function talks_(from, code) {
 }
 function points_(set) {
   const g = function (k, d) { const n = parseInt(set['점수_' + k], 10); return isNaN(n) ? d : n; };
-  return { ontime: g('제시간', 10), early: g('하루이상일찍', 3), late: g('늦음', 3), ask: g('질문', 2), streak: g('연속최대', 5), extra: g('가산', 3) };
+  return { ontime: g('제시간', 10), early: g('하루이상일찍', 3), late: g('늦음', 3), ask: g('질문', 2), note: g('오답노트', 3), streak: g('연속최대', 5), extra: g('가산', 3) };
+}
+
+/* 학생 한 명의 수업별 기록. k: ok 제때, late 늦음, miss 안 냄, skip 제외, wait 마감 전이거나 연습 기간
+   note: 1 완료, 0 안 함, null 그 반이 그날 오답노트 검사를 하지 않음 */
+function hist_(s, subs, logs, set, from) {
+  const lag = lag_(), today = today_(), begin = set['정식시작일'] || '', out = [];
+  const mine = subs.filter(function (x) { return x.code === s.code && x.cls === s.cls; });
+  const notes = logs.filter(function (x) { return x.type === '오답노트' && x.cls === s.cls; });
+  const skips = logs.filter(function (x) { return x.type === '제외' && x.code === s.code && x.cls === s.cls; });
+  for (let d = [s.since || today, from].sort()[1]; d <= addDays_(today, 7); d = addDays_(d, 1)) {
+    const sub = mine.filter(function (x) { return x.lesson === d; })[0], due = addDays_(d, -lag), trial = due < begin;
+    const on = s.days.indexOf(dow_(d)) >= 0 && (due >= (s.since || '') || trial) && due >= (s.fresh[dow_(d)] || '');
+    if (!sub && !on) continue;
+    const skip = skips.some(function (x) { return x.lesson === d; });
+    const k = sub ? (sub.at.slice(0, 10) > due ? 'late' : 'ok') : skip ? 'skip' : today > due && !trial ? 'miss' : 'wait';
+    if (d > today && k === 'wait') continue;
+    const day = notes.filter(function (x) { return x.lesson === d; }), did = day.some(function (x) { return x.code === s.code; });
+    out.push({ l: d, k: k, at: sub ? sub.at : '', note: did ? 1 : day.length && k !== 'skip' ? 0 : null });
+  }
+  return out;
+}
+/* 반 평균은 숫자만 보낸다. 다른 학생이 냈는지 안 냈는지는 학생 앱에 보내지 않는다. */
+function average_(lists, trial) {
+  const all = [].concat.apply([], lists), pc = function (on, of) { return of.length ? Math.round(of.filter(on).length / of.length * 100) : null; };
+  return {
+    /* 연습 기간에는 안 낸 것을 세지 않으므로 숙제 평균을 내지 않는다 */
+    hw: trial ? null : pc(function (r) { return r.k !== 'miss'; }, all.filter(function (r) { return r.k !== 'skip' && r.k !== 'wait'; })),
+    note: pc(function (r) { return r.note; }, all.filter(function (r) { return r.note !== null; }))
+  };
+}
+/* 선생님이 학생 한 명의 처음부터 지금까지 기록을 볼 때 */
+function history_(a) {
+  const s = students_(false).filter(function (r) { return r['코드'] && r['코드'] === a.code; }), all = rows_('제출').map(sub_), logs = logs_(), set = settings_();
+  if (!s.length) throw new Error('학생을 찾을 수 없습니다. 새로고침해 주세요.');
+  return enroll_(s).map(function (e) { return { cls: e.cls, rows: hist_(e, all, logs, set, '') }; });
 }
 
 /* 반별 점수판. 점수는 저장하지 않고 제출 기록에서 매번 새로 계산한다. 매달 0점에서 다시 시작. */
@@ -312,7 +349,7 @@ function board_(mates, subs, logs, set) {
   const nexts = mates.map(function (s) { return nextLessons_(s.days, 1)[0]; }).filter(String).sort();
   const month = (nexts[0] || today).slice(0, 7);
   const list = mates.map(function (s) {
-    const o = { code: s.code, name: s.name, pts: 0, streak: 0, ontime: 0, extra: 0 };
+    const o = { code: s.code, name: s.name, pts: 0, streak: 0, ontime: 0, extra: 0, notes: 0 };
     const start = [s.since || today, addDays_(today, -63)].sort()[1];
     for (let d = start; d <= addDays_(today, 14); d = addDays_(d, 1)) {
       const mine = subs.filter(function (x) { return x.code === o.code && x.cls === s.cls && x.lesson === d; });
@@ -333,7 +370,9 @@ function board_(mates, subs, logs, set) {
       if (d.slice(0, 7) === month) { o.pts += got; if (first <= due) o.ontime++; }
     }
     logs.forEach(function (x) { if (x.type === '가산' && x.code === o.code && x.cls === s.cls && x.lesson.slice(0, 7) === month) o.extra += x.pts; });
-    o.pts += o.extra;
+    /* 수업 때 오답노트 검사를 받으면 숙제를 냈는지와 상관없이 더한다 */
+    logs.forEach(function (x) { if (x.type === '오답노트' && x.code === o.code && x.cls === s.cls && x.lesson.slice(0, 7) === month) o.notes++; });
+    o.pts += o.extra + o.notes * p.note;
     return o;
   }).sort(function (a, b) { return b.pts - a.pts || (a.name < b.name ? -1 : 1); });
   list.forEach(function (o) { o.rank = 1 + list.filter(function (x) { return x.pts > o.pts; }).length; });
@@ -343,7 +382,9 @@ function board_(mates, subs, logs, set) {
 function loadStudent_(s) {
   const from = addDays_(today_(), -35), set = settings_(), all = rows_('제출').map(sub_), logs = logs_();
   const everyone = enroll_(students_(false).filter(function (r) { return r['코드']; }));
-  const open = set['점수판이름'] === '전체';
+  const open = set['점수판이름'] === '전체', now = today_();
+  /* 수업 중 검사하는 동안 차례가 안 온 학생에게 '안 함'이 먼저 보이지 않게, 그날 수업의 '안 함'은 다음 날부터 보낸다 */
+  const calm = function (rows) { return rows.map(function (r) { return r.note === 0 && r.l >= now ? Object.assign({}, r, { note: null }) : r; }); };
   return {
     role: 'student', today: today_(), lag: lag_(), name: s['이름'],
     subs: all.filter(function (r) { return r.code === s['코드'] && r.lesson >= from; }),
@@ -352,17 +393,18 @@ function loadStudent_(s) {
       const mates = everyone.filter(function (m) { return m.cls === e.cls; }), b = board_(mates, all, logs, set);
       const me = b.list.filter(function (o) { return o.code === e.code; })[0];
       const above = b.list.filter(function (o) { return o.pts > me.pts; }).pop();
-      const lessons = nextLessons_(e.days, 2);
+      const lessons = nextLessons_(e.days, 2), past = addDays_(today_(), -63);
       return {
-        cls: e.cls, lessons: lessons, total: mates.length,
+        cls: e.cls, lessons: lessons, total: mates.length, hist: calm(hist_(e, all, logs, set, past)),
+        avg: average_(mates.map(function (m) { return hist_(m, all, logs, set, past).map(function (r) { return r.l >= now ? Object.assign({}, r, { note: null }) : r; }); }), today_() <= (set['정식시작일'] || '')),
         done: lessons.map(function (l) {
           return mates.filter(function (m) { return all.some(function (x) { return x.code === m.code && x.cls === e.cls && x.lesson === l; }); }).length;
         }),
         board: {
           month: b.month, points: b.points, total: b.list.length, gap: above ? above.pts - me.pts : 0,
-          me: { rank: me.rank, pts: me.pts, streak: me.streak, extra: me.extra },
+          me: { rank: me.rank, pts: me.pts, streak: me.streak, extra: me.extra, notes: me.notes },
           list: b.list.filter(function (o, i) { return open || i < 3 || o === me || o === above; })
-            .map(function (o) { return { rank: o.rank, name: o.name, pts: o.pts, streak: o.streak, me: o === me }; })
+            .map(function (o) { return { rank: o.rank, name: o.name, pts: o.pts, streak: o.streak, notes: o.notes, me: o === me }; })
         }
       };
     })
@@ -589,7 +631,8 @@ function unlog_(a) {
   });
 }
 
-/* 오답노트 검사. 완료한 학생만 [기록]에 한 줄 남긴다. 줄이 없으면 안 한 것이다. */
+/* 오답노트 검사. 완료한 학생만 [기록]에 한 줄 남긴다. 같은 날 같은 반에 줄이 하나라도 있으면 검사한 날이고, 줄이 없는 학생은 안 한 것이다.
+   검사했는데 아무도 안 했으면 코드 자리에 * 를 적는다. */
 function note_(a) {
   const items = (a.items || []).slice(0, 200);
   locked_(function () {
